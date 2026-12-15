@@ -17,7 +17,7 @@ QtObject {
   }
   onKeyChanged: {
     response = null
-    if (mode === "play" && key) delay.restart()
+    if (mode !== "thumb" && key) delay.restart()
     if (manager) Qt.callLater(manager.pump)
   }
   Component.onCompleted: {
@@ -26,6 +26,6 @@ QtObject {
   }
   Component.onDestruction: if (manager) {
     manager.jobs = manager.jobs.filter(j => j && j !== job)
-    if (mode === "play") Qt.callLater(manager.pump)
+    if (mode !== "thumb") Qt.callLater(manager.pump)
   }
 }

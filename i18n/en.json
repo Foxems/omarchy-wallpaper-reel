@@ -99,5 +99,7 @@
   "applyScene":"Apply scene",
   "webProject":"Web projects are blocked.",
   "appProject":"Application projects are blocked.",
-  "missingMedia":"Missing or unsupported project file. Check Steam Downloads."
+  "missingMedia":"Missing or unsupported project file. Check Steam Downloads.",
+  "converting":"Preparing video · %1%",
+  "starting":"Starting video…"
 }

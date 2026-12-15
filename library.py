@@ -262,6 +262,22 @@ class Render:
         self.lock = threading.Lock()
         self.child = None
         self.cancelled = False
+        self.duration = 0
+        self.token = ""
+
+    def report(self, stream):
+        previous = -1
+        for line in stream:
+            if not line.startswith(b"out_time_us="):
+                continue
+            try:
+                percent = int(int(line.split(b"=", 1)[1]) / (self.duration * 10000))
+            except (ValueError, OverflowError):
+                continue
+            percent = max(0, min(percent, 99))
+            if percent > previous and not self.cancelled:
+                emit(progress=self.token, percent=percent)
+                previous = percent
 
     def cancel(self):
         with self.lock:
@@ -273,13 +289,26 @@ class Render:
         with self.lock:
             if self.cancelled:
                 raise ValueError
-            self.child = subprocess.Popen(cmd, stdin=source, stdout=output, stderr=subprocess.DEVNULL)
+            progress = "-progress" in cmd
+            self.child = subprocess.Popen(cmd, stdin=source, stdout=output,
+                                          stderr=subprocess.PIPE if progress else subprocess.DEVNULL)
         with self.child as child:
+            if progress:
+                reporter = threading.Thread(target=self.report, args=(child.stderr,), daemon=True)
+                reporter.start()
             try:
-                data, _ = child.communicate(timeout=timeout)
+                if progress:
+                    # Video bytes go straight to the cache file, only timing comes over stderr.
+                    child.wait(timeout=timeout)
+                    data = None
+                else:
+                    data, _ = child.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
                 child.kill()
                 raise
+            finally:
+                if progress:
+                    reporter.join()
             if child.returncode:
                 raise subprocess.CalledProcessError(child.returncode, cmd)
             return data
@@ -298,17 +327,80 @@ def isolate(path, args, output, task):
         return task.run(cmd, f, output, 180 if "libx264" in args else 12)
 
 
+def probe(path, task, movie):
+    fields = ("stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,"
+              "sample_aspect_ratio,channels:stream_side_data=rotation:format=duration")
+    info = json.loads(isolate(path, ["ffprobe", "-show_entries", fields,
+                                  "-of", "json"], subprocess.PIPE, task))
+    video = next(s for s in info["streams"] if s["codec_type"] == "video")
+    audio = next((s for s in info["streams"] if s["codec_type"] == "audio"), None)
+    w, h = video["width"], video["height"]
+    if any(abs(side.get("rotation", 0)) in (90, 270) for side in video.get("side_data_list", [])):
+        w, h = h, w
+    duration = float(info.get("format", {}).get("duration", 0)) if movie else 0
+    if min(w, h) <= 0 or w*h > 50000000 or not 0 <= duration <= 600:
+        raise ValueError
+    return dict(width=w, height=h, audio=movie and bool(audio)), video, audio, duration
+
+
+def can_copy(path, video, rate):
+    # Both reported rates must fit. Unknown rates, rotation and non-square
+    # pixels use the normal conversion path so caps and framing still work.
+    if (path.suffix.lower() not in (".mp4", ".m4v") or video.get("codec_name") != "h264"
+            or video.get("pix_fmt") != "yuv420p" or max(video["width"], video["height"]) > 3840
+            or video.get("sample_aspect_ratio", "1:1") not in ("1:1", "N/A")
+            or any(s.get("rotation") for s in video.get("side_data_list", []))):
+        return False
+    if not rate:
+        return True
+    try:
+        for field in ("avg_frame_rate", "r_frame_rate"):
+            n, d = map(int, video[field].split("/"))
+            if not (d > 0 and 0 < n <= rate*d):
+                return False
+    except (KeyError, ValueError):
+        return False
+    return True
+
+
+def encode_movie(path, args, scale, tmp, task, video, audio, rate):
+    mux = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+    sound = ["-map", "0:a:0?", "-ac", "2", "-c:a", "aac"]
+    if can_copy(path, video, rate):
+        # Rebuild the container inside Bubblewrap. Never give Qt the source
+        # path, external tracks, chapters or arbitrary attachment streams.
+        copy_sound = not audio or (audio.get("codec_name") == "aac" and audio.get("channels", 9) <= 2)
+        tracks = ["-map", "0:a:0?", "-c:a", "copy"] if copy_sound else sound
+        try:
+            isolate(path, args + tracks + ["-c:v", "copy"] + mux, tmp, task)
+            if tmp.tell():
+                return "copy"
+        except subprocess.CalledProcessError:
+            if task.cancelled:
+                raise
+        tmp.seek(0)
+        tmp.truncate()
+    if task.duration >= 0.001 and task.token:
+        args += ["-progress", "pipe:2", "-nostats"]
+        emit(progress=task.token, percent=0)
+    fps = ["-fpsmax", str(rate)] if rate else []
+    encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+              "-pix_fmt", "yuv420p", "-vf", scale]
+    isolate(path, args + sound + encode + fps + mux, tmp, task)
+    return "encode"
+
+
 def prepare(row, mode, rate=0, task=None):
     task = task or Render()
     path = row["poster" if mode == "thumb" else "media"]
-    if not path or mode not in ("thumb", "play"):
+    if not path or mode not in ("thumb", "play", "inspect"):
         raise ValueError
-    movie = mode == "play" and row["kind"] == "motion"
+    movie = mode != "thumb" and row["kind"] == "motion"
     rate = max(0, min(120, int(rate))) if movie else 0
     stem = CACHE / f"{row['rev']}-{mode}-{rate}"
     dest = stem.with_suffix(".mp4" if movie else ".jpg")
     meta = stem.with_suffix(".json")
-    if regular(dest) and regular(meta):
+    if mode != "inspect" and regular(dest) and regular(meta):
         try:
             cached = json.loads(read(meta,4096))
             if (isinstance(cached,dict) and cached.get("url") == dest.as_uri()
@@ -317,32 +409,21 @@ def prepare(row, mode, rate=0, task=None):
                 return cached
         except (ValueError, RecursionError):
             pass
-    info = json.loads(isolate(path, ["ffprobe", "-show_entries",
-                      "stream=codec_type,width,height:stream_side_data=rotation:format=duration",
-                      "-of", "json"], subprocess.PIPE, task))
-    streams = info["streams"]
-    video = next(s for s in streams if s["codec_type"] == "video")
-    w, h = video["width"], video["height"]
-    if any(abs(side.get("rotation", 0)) in (90, 270) for side in video.get("side_data_list", [])):
-        w, h = h, w
-    if min(w, h) <= 0 or w * h > 50000000 or (movie and float(info["format"].get("duration", 0)) > 600):
-        raise ValueError
+    result, video, audio, duration = probe(path, task, movie)
+    if mode == "inspect":
+        return result
+    result["url"] = dest.as_uri()
     edge = 480 if mode == "thumb" else 3840
     scale = f"scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease:force_divisible_by=2"
     args = ["ffmpeg", "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1",
             "-filter_threads", "2", "-threads", "3"]
-    if movie:
-        args += ["-map", "0:a:0?", "-ac", "2", "-c:a", "aac", "-c:v", "libx264",
-                 "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-vf", scale,
-                 "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"]
-        if rate:
-            args += ["-fpsmax", str(rate)]
-    else:
-        args += ["-vf", scale, "-frames:v", "1", "-q:v", "2", "-f", "mjpeg"]
-    result = dict(url=dest.as_uri(), audio=movie and any(s["codec_type"] == "audio" for s in streams),
-                  width=w, height=h)
     with tempfile.NamedTemporaryFile(dir=CACHE, prefix=".render-", delete_on_close=False) as tmp:
-        isolate(path, [*args, "pipe:1"], tmp, task)
+        if movie:
+            task.duration = duration
+            result["method"] = encode_movie(path, args, scale, tmp, task, video, audio, rate)
+        else:
+            args += ["-vf", scale, "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "pipe:1"]
+            isolate(path, args, tmp, task)
         if not tmp.tell():
             raise ValueError
         os.replace(tmp.name, dest)
@@ -367,9 +448,10 @@ def render(row, request, task):
     try:
         if not row or row["rev"] != request["rev"]:
             raise ValueError
+        task.token = request["key"]
         result = prepare(row, request["mode"], request["rate"], task)
         emit(done=request, result=result)
-    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, OverflowError, KeyError, StopIteration, subprocess.SubprocessError):
         emit(done=request, result=None if task.cancelled else {"failed": True})
 
 
@@ -416,7 +498,7 @@ def main():
     resource.setrlimit(resource.RLIMIT_AS, (3 * 1024**3, 3 * 1024**3))
     trim_cache()
     watches = Watches()
-    workers = ThreadPoolExecutor(max_workers=2)
+    workers = ThreadPoolExecutor(max_workers=3)
     tasks = {}
     data = b""
     rows = {}

@@ -43,9 +43,14 @@ ShellRoot {
         gallery.enqueue()
         gallery.apply()
         gallery.select(1)
-        gallery.preview = true
+        gallery.select(2)
+        gallery.select(1)
         break
       case 1:
+        if (!gallery.canUse || !gallery.details.audio || gallery.requested ||
+            service.jobs.some(j => j.mode === "play" && j.row?.uid === gallery.uid))
+          throw Error("browsing a video should only need metadata and a poster")
+        gallery.preview = true
         if (!gallery.config.current || !service.prefs.stars.length) throw Error("apply")
         gallery.enqueue()
         gallery.star()

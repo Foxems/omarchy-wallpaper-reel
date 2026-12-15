@@ -9,6 +9,12 @@ Item {
   required property var manager
   required property var row
   required property var options
+  // The gallery can frame a poster without starting a full video job.
+  property bool loadMovie: true
+  property var poster: null
+  property var dimensions: null
+  readonly property string jobKey: request.key
+  readonly property bool showingPoster: movie && !ready && !!poster?.url
   property bool quiet: false
   property bool paused: false
   readonly property bool movie: row?.kind === "motion"
@@ -27,17 +33,27 @@ Item {
   Job {
     id: request
     manager: frame.manager
-    row: frame.row
+    row: frame.movie && !frame.loadMovie ? null : frame.row
     rate: frame.movie ? Model.rate(frame.options,frame.manager.policy.cap) : 0
   }
-  Rectangle { anchors.fill: parent; color: "black"; visible: frame.ready }
+  Rectangle { anchors.fill: parent; color: "black"; visible: frame.ready || frame.showingPoster }
+  Image {
+    x: content.x
+    y: content.y
+    width: content.width
+    height: content.height
+    asynchronous: true
+    source: frame.showingPoster ? frame.poster.url : ""
+    fillMode: Image.PreserveAspectCrop
+  }
   Loader {
     id: content
     active: !!frame.result?.url
     // Switch component only with the matching decoded media, never with a
     // new selection while the previous request is still being retired.
     sourceComponent: !active ? null : String(frame.result.url).endsWith(".mp4") ? moving : still
-    readonly property real ratio: frame.result?.width / frame.result?.height || 1
+    readonly property var sizeInfo: frame.dimensions || frame.result || frame.poster
+    readonly property real ratio: sizeInfo?.width / sizeInfo?.height || 1
     readonly property real base: frame.options.fit === "cover" ? Math.max(frame.width,frame.height*ratio)
         : frame.options.fit === "fit" ? Math.min(frame.width,frame.height*ratio) : frame.width
     width: base*frame.options.zoom/100

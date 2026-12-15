@@ -46,6 +46,12 @@ Rectangle {
   readonly property var desktop: manager.layers.find(l => l.connector === target)
   property var draft: Model.defaults
   property bool preview: false
+  property bool requested: false
+  onPreviewChanged: if (preview) requested = true
+  readonly property var details: view.movie ? inspection.result : view.result
+  readonly property bool canUse: view.movie ? !!details?.width && !view.failed : view.ready
+  readonly property bool converting: !!manager.progress && manager.progress.progress === view.jobKey
+  readonly property bool loadingMovie: view.movie && requested && !view.ready && !view.failed
   readonly property bool previewAudio: preview && !view.paused && view.ready && !!view.result?.audio && !draft.muted
   property alias automatic: automatic
   function showAssignments() {
@@ -60,6 +66,7 @@ Rectangle {
     draft = scene && saved.sceneRev !== selected.sceneRev
         ? Object.assign({},Model.defaults,{sceneRev:selected.sceneRev,values:{}}) : saved
     preview = false
+    requested = false
     advanced = false
   }
   onTargetChanged: chosen = ""
@@ -370,13 +377,19 @@ Rectangle {
               Job {
                 id: projectPoster
                 manager: gallery.manager
-                row: gallery.scene || gallery.selected?.kind === "unsupported" ? gallery.selected : null
+                row: view.movie || gallery.scene || gallery.selected?.kind === "unsupported" ? gallery.selected : null
                 mode: "thumb"
+              }
+              Job {
+                id: inspection
+                manager: gallery.manager
+                row: view.movie ? gallery.selected : null
+                mode: "inspect"
               }
               Image {
                 anchors.fill: parent
                 asynchronous: true
-                source: projectPoster.result?.url || ""
+                source: !view.movie ? projectPoster.result?.url || "" : ""
                 fillMode: Image.PreserveAspectFit
               }
               Surface {
@@ -387,18 +400,21 @@ Rectangle {
                 manager: gallery.manager
                 row: gallery.selected
                 options: gallery.draft
+                loadMovie: gallery.requested
+                poster: projectPoster.result
+                dimensions: inspection.result
                 paused: !gallery.preview || gallery.settings || (gallery.narrow && !gallery.detail)
               }
               Caption {
                 anchors.centerIn: parent
-                visible: !view.ready && !projectPoster.result?.url
+                visible: !view.ready && !projectPoster.result?.url && !(view.movie && gallery.canUse)
                 width: parent.width-gallery.gap*2
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
                 text: gallery.tr.t(gallery.scene ? "noPreview" : gallery.selected?.kind === "unsupported" ? "blocked" : view.failed ? "broken" : "preparing")
               }
               Action {
-                visible: view.movie && !view.failed && !!view.result
+                visible: view.movie && gallery.canUse && !gallery.loadingMovie
                 anchors.centerIn: parent
                 label: gallery.preview ? "" : ""
                 Accessible.name: gallery.tr.t("preview")
@@ -408,6 +424,14 @@ Rectangle {
                 onTriggered: gallery.preview = !gallery.preview
               }
             }
+            Caption {
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              visible: view.movie && (gallery.loadingMovie || view.failed || !!inspection.result?.failed)
+              text: view.failed || inspection.result?.failed ? gallery.tr.t("broken")
+                  : gallery.converting ? gallery.tr.t("converting").arg(Commons.I18n.formatNumber(gallery.manager.progress.percent))
+                  : gallery.tr.t("starting")
+            }
             RowLayout {
               visible: !!gallery.uid
               ColumnLayout {
@@ -415,8 +439,8 @@ Rectangle {
                 Label { Layout.fillWidth: true; text: gallery.selected?.title || ""; font.bold: true; font.pixelSize: Style.font.title }
                 Caption {
                   Layout.fillWidth: true
-                  text: (gallery.selected ? gallery.tr.t(gallery.selected.origin) : "") + (view.result?.width
-                    ? "  /  "+gallery.selected.ext+"  /  "+view.result.width+" × "+view.result.height : "")
+                  text: (gallery.selected ? gallery.tr.t(gallery.selected.origin) : "") + (gallery.details?.width
+                    ? "  /  "+gallery.selected.ext+"  /  "+gallery.details.width+" × "+gallery.details.height : "")
                 }
               }
               Action { label: gallery.favorite ? "" : ""; Accessible.name: gallery.tr.t("stars"); onTriggered: gallery.star() }
@@ -428,7 +452,7 @@ Rectangle {
               text: gallery.tr.t(gallery.scene && !gallery.sceneEnabled ? "sceneDisabled" : gallery.selected?.compat || "nativeMedia")
             }
             RowLayout {
-              visible: view.ready || gallery.sceneEnabled
+              visible: gallery.canUse || gallery.sceneEnabled
               Repeater {
                 model: ["cover","fit","stretch"]
                 Action {
@@ -441,7 +465,7 @@ Rectangle {
               }
             }
             RowLayout {
-              visible: view.ready
+              visible: gallery.canUse
               Action {
                 Layout.fillWidth: true
                 label: gallery.tr.t("adjust")
@@ -458,10 +482,10 @@ Rectangle {
             }
             Loader {
               Layout.fillWidth: true
-              active: gallery.advanced && view.ready
+              active: gallery.advanced && gallery.canUse
               sourceComponent: Adjustments {
                 host: gallery
-                audio: !!view.result?.audio
+                audio: !!gallery.details?.audio
                 motion: view.movie
                 canPanX: view.panX
                 canPanY: view.panY
@@ -518,6 +542,8 @@ Rectangle {
         Caption {
           Layout.fillWidth: true
           text: !gallery.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
+              : gallery.manager.progress && gallery.manager.progress.progress.split(":")[1] === gallery.current
+                  ? gallery.tr.t("converting").arg(Commons.I18n.formatNumber(gallery.manager.progress.percent))
               : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t(gallery.active.kind === "scene" ? "sceneFailed" : "broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
               : gallery.tr.t("active")+": "+gallery.active.title
         }
@@ -532,7 +558,7 @@ Rectangle {
             Layout.fillWidth: true
             selected: true
             label: gallery.tr.t(gallery.scene ? "applyScene" : "apply")
-            enabled: (view.ready || gallery.sceneEnabled) && !!gallery.target && gallery.manager.ready
+            enabled: (gallery.canUse || gallery.sceneEnabled) && !!gallery.target && gallery.manager.ready
             onTriggered: gallery.apply()
           }
         }

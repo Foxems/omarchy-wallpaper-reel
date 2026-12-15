@@ -50,6 +50,7 @@ Item {
   property bool loading: false
   property var jobs: []
   property var busy: ({})
+  property var progress: null
   property var displays: Quickshell.screens
   property alias strings: catalog
   readonly property var gallery: overlay.item?.content
@@ -66,6 +67,7 @@ Item {
     rows = []
     index = ({})
     busy = ({})
+    progress = null
   }
   ShellIpc {
     target: "foxems.wallpaper-reel"
@@ -132,8 +134,10 @@ Item {
   // One pending request per lane; discarded delegates never accumulate work.
   function pump() {
     if (!worker.running || loading) return
-    if (busy.play && !jobs.some(j => j && j.key === busy.play))
-      send({cancel:busy.play})
+    for (const lane of ["play","inspect"]) {
+      if (busy[lane] && !jobs.some(j => j && j.key === busy[lane]))
+        send({cancel:busy[lane]})
+    }
     for (const j of jobs) {
       if (!j || !j.key || j.result || j.waiting || busy[j.mode]) continue
       busy[j.mode] = j.key
@@ -153,7 +157,12 @@ Item {
       loading = false
       if (rows.length >= 10000) problem = "limit"
     }
+    if (m.progress) {
+      if (m.progress === busy.play) progress = m
+      return
+    }
     if (m.done) {
+      if (progress?.progress === m.done.key) progress = null
       delete busy[m.done.mode]
       if (m.result) for (const j of jobs) if (j && j.key === m.done.key) j.response = m
     }
@@ -167,6 +176,7 @@ Item {
     stdout: SplitParser { onRead: line => reel.accept(JSON.parse(line)) }
     onExited: {
       reel.busy = ({})
+      reel.progress = null
       if (reel.needed && !running) { reel.loading = false; reel.problem = "workerError" }
     }
   }

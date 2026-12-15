@@ -99,5 +99,7 @@
   "applyScene":"Použít scénu",
   "webProject":"Webové projekty jsou blokované.",
   "appProject":"Projekty aplikací jsou blokované.",
-  "missingMedia":"Soubor chybí nebo není podporován. Zkontrolujte stahování ve Steamu."
+  "missingMedia":"Soubor chybí nebo není podporován. Zkontrolujte stahování ve Steamu.",
+  "converting":"Příprava videa · %1 %",
+  "starting":"Spouštím video…"
 }

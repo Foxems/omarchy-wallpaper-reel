@@ -102,6 +102,22 @@ class Library(unittest.TestCase):
                 command({})
             self.assertEqual(lib.scan(True)[uid]["kind"],"unsupported")
 
+    def test_browse_and_copy(self):
+        path = self.clip.with_suffix(".mp4")
+        subprocess.run(["ffmpeg","-v","error","-i",self.clip,"-r","30","-c:v","libx264",
+                        "-pix_fmt","yuv420p","-c:a","aac",path],check=True)
+        row = lib.scan(False)[lib.key(path)]
+        details = lib.prepare(row,"inspect")
+        self.assertEqual(details, {"audio":True,"width":320,"height":180})
+        self.assertFalse(list(lib.CACHE.iterdir()))
+        self.assertEqual(lib.prepare(row,"play",30)["method"],"copy")
+        task = lib.Render()
+        task.token = "sample"
+        with patch.object(lib,"emit") as messages:
+            self.assertEqual(lib.prepare(row,"play",15,task)["method"],"encode")
+            self.assertTrue(any(c.kwargs.get("progress") == "sample" for c in messages.call_args_list))
+        self.assertFalse(lib.can_copy(path,{"codec_name":"hevc"},30))
+
     def test_prepare(self):
         row = next(iter(lib.scan(False).values()))
         self.assertTrue(lib.prepare(row,"play",15)["audio"])
