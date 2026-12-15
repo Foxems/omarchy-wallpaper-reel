@@ -63,6 +63,9 @@ ShellRoot {
         service.save({audio:Object.assign({},service.prefs.audio,{mute:true})})
         gallery.adjust("muted",false)
         if (!gallery.previewAudio || service.sound.gain !== 0) throw Error("audio focus")
+        gallery.adjust("volume",0)
+        if (gallery.previewAudio) throw Error("silent preview")
+        gallery.adjust("volume",25)
         gallery.adjust("muted",true)
         gallery.advanced = true
         break
@@ -91,8 +94,28 @@ ShellRoot {
         if (service.layers.filter(l => l.prepared).length !== 2) throw Error("dual outputs "+JSON.stringify(
           [gallery.target,gallery.uid,service.prefs.outputs,service.layers.map(l=>[l.connector,l.prepared,l.failed])]))
         if (service.prefs.styles[gallery.uid].zoom !== 125) throw Error("style")
+        // Sway has no Hyprland IPC; simulate one small window on the first output.
+        const [busy,empty] = service.layers
+        busy.clients = [{mapped:true,class:"editor",fullscreen:0,at:[10,10],size:[200,150]}]
+        service.save({audio:Object.assign({},service.prefs.audio,{mute:false,windows:"silence"})})
+        if (busy.desktopGain !== 0 || empty.desktopGain !== 1 || busy.stopped) throw Error("window audio")
+        service.save({pauseOnWindow:true})
+        if (!busy.stopped || empty.stopped) throw Error("per-display window pause")
+        service.save({apps:[{name:"editor",mode:"allowApp"}]})
+        if (busy.stopped || busy.desktopGain !== 1) throw Error("allow app")
+        service.save({apps:[{name:"editor",mode:"muteApp"}]})
+        if (busy.stopped || busy.desktopGain !== 0) throw Error("mute app")
+        busy.clients = []
+        if (busy.stopped || busy.desktopGain !== 1) throw Error("empty workspace resume")
+        service.save({pauseOnWindow:false})
+        service.manualPause = true
+        if (!service.layers.every(l => l.stopped)) throw Error("manual pause")
+        service.manualPause = false
         gallery.detail = false
         gallery.forceActiveFocus()
+        keys.keyClick(Qt.Key_K,0,0)
+        if (!service.manualPause) throw Error("pause shortcut")
+        keys.keyClick(Qt.Key_K,0,0)
         keys.keyClick(Qt.Key_F,Qt.ControlModifier,0)
         keys.keyClick(Qt.Key_X,0,0)
         if (gallery.results.length !== 0) throw Error("empty search")
@@ -102,7 +125,15 @@ ShellRoot {
         break
       case 12:
         if (gallery.color === host.original) throw Error("live palette")
+        service.setOutput(gallery.target,{reactive:true})
+        if (!service.sound.reactive) throw Error("audio pulse")
+        service.manualPause = true
+        if (service.sound.reactive) throw Error("paused audio pulse")
+        service.setOutput(gallery.target,{reactive:false})
+        service.manualPause = false
         const other = service.rows.find(r => r.kind === "still" && r.uid !== gallery.current)
+        service.setOutput(gallery.target,{transition:"blackFade",profile:"performance"})
+        if (gallery.desktop.policy.cap !== 0) throw Error("profile")
         service.assign(gallery.target,service.conditions.theme,other.uid,gallery.draft)
         if (gallery.current !== other.uid) throw Error("theme rule")
         Commons.Color.loadColors('background = "'+host.original.toString()+'"')
@@ -145,13 +176,37 @@ ShellRoot {
         if (service.conditions.weather !== "rain") throw Error("weather")
         service.save({location:null})
         if (service.conditions.online || service.conditions.weather) throw Error("forget location")
+        gallery.settings = true
+        gallery.section = "display"
+        break
+      case 25: host.capture("display"); return
+      case 26:
+        gallery.section = "systemTab"
+        interval = 2700
+        break
+      case 27:
+        interval = 450
+        if (!service.measuring || service.cacheBytes <= 0 || !service.layers.some(d => d.measuredFps > 0))
+          throw Error("system panel")
+        host.capture("system")
+        return
+      case 28:
+        gallery.settings = false
+        service.displays = [Quickshell.screens[0]]
+        break
+      case 29:
+        if (service.measuring || service.layers.length !== 1) throw Error("output detach")
+        service.displays = Qt.binding(() => Quickshell.screens)
+        break
+      case 30:
+        if (service.layers.length !== 2 || !service.layers.every(l => l.prepared)) { restart(); return }
         service.restore()
         break
-      case 25:
+      case 31:
         if (service.applied) throw Error("restore")
         service.opened = false
         break
-      case 26:
+      case 32:
         if (service.gallery || service.jobs.length || service.rows.length) throw Error("gallery cleanup")
         console.log("Reel passed")
         Qt.quit()

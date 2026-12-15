@@ -57,6 +57,31 @@ class Library(unittest.TestCase):
         (folder/"project.json").write_bytes(b"{"*3000)
         self.assertIsNone(lib.project(folder)[1])
 
+    def test_cache_cleanup(self):
+        old, active, recent = [lib.CACHE/(c*32+"-thumb-0.jpg") for c in "abc"]
+        for path in (old, active, recent):
+            path.write_bytes(b"image")
+            path.with_suffix(".json").write_bytes(b"{}")
+        for path in (old, active):
+            os.utime(path,(1,1))
+            os.utime(path.with_suffix(".json"),(1,1))
+        link = lib.CACHE/("d"*32+"-play-0.mp4")
+        link.symlink_to(self.clip)
+        keep = {"b"*32}
+        self.assertEqual(lib.trim_cache("size"),21)
+        self.assertEqual(lib.trim_cache("old",keep),14)
+        self.assertFalse(old.exists() or old.with_suffix(".json").exists())
+        self.assertEqual(lib.trim_cache("clear",keep),7)
+        self.assertTrue(active.exists() and link.is_symlink() and self.clip.exists())
+
+    def test_recoverable_errors(self):
+        row = next(iter(lib.scan(False).values()))
+        for exc, reason in [(lib.MediaLimit(), "mediaLimit"), (PermissionError(), "mediaPermission"),
+                            (subprocess.TimeoutExpired("ffmpeg", 12), "mediaTimeout")]:
+            with patch.object(lib, "prepare", side_effect=exc), patch.object(lib, "emit") as messages:
+                lib.render(row,dict(mode="play",rev=row["rev"],key="test",rate=0),lib.Render())
+                self.assertEqual(messages.call_args.kwargs["result"]["reason"],reason)
+
     def test_scene_backend(self):
         apps = self.home/".local/share/Steam/steamapps"
         folder = apps/"workshop/content/431960/123"
@@ -64,6 +89,7 @@ class Library(unittest.TestCase):
         doc = {"type":"Scene","general":{"properties":{
             "bloom":{"type":"bool","value":False},
             "speed":{"type":"slider","value":1,"min":0,"max":2},
+            "mode":{"type":"combo","value":2,"options":[{"value":2},{"value":4}]},
             "--bad":{"type":"bool","value":True},
             "html":{"type":"textinput","value":"<img src=x>"}}}}
         meta = folder/"project.json"
@@ -75,7 +101,7 @@ class Library(unittest.TestCase):
         with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),apps)):
             row = lib.scan(True)[uid]
             self.assertEqual(row["kind"],"scene")
-            self.assertEqual([x["name"] for x in row["fields"]],["bloom","speed"])
+            self.assertEqual([x["name"] for x in row["fields"]],["bloom","speed","mode"])
             def command(values, screen="DP-1"):
                 return lib.scene_command([apps.parent],uid,row["sceneRev"],screen,30,"cover",
                                          values,self.home,"wayland-1")
@@ -84,6 +110,9 @@ class Library(unittest.TestCase):
             self.assertIn("--unshare-all",cmd)
             self.assertIn("--silent",cmd)
             self.assertIn("--bg",cmd)
+            self.assertEqual(command({"mode":4})[-1],"mode=4")
+            with self.assertRaises(ValueError):
+                command({"mode":3})
             # Exercise the actual namespace setup with a local probe instead of
             # requiring the optional engine, downloaded content or a compositor.
             with socket.socket(socket.AF_UNIX) as wayland:
