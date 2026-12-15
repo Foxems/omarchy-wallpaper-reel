@@ -49,7 +49,7 @@
   "master":"Master volume · %1%",
   "focusAudio":"Focused display only",
   "muteAll":"Mute all",
-  "device":"Video output device for sound",
+  "device":"Audio output device",
   "systemOutput":"System default",
   "otherAudio":"When another app plays audio",
   "mix":"Keep playing",

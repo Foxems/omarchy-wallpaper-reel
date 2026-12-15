@@ -8,6 +8,8 @@ Item {
   required property string screenName
   required property bool paused
   required property bool allowed
+  required property int retry
+  onRetryChanged: if (failed) reconcile()
   required property int limit
   readonly property bool trusted: allowed && !!row && options.sceneRev === row.sceneRev
   readonly property bool playing: renderer.running && !!request && renderer.startedFor === request

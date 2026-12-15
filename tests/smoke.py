@@ -88,6 +88,14 @@ with tempfile.TemporaryDirectory() as d:
                CAPTURE=os.getenv("CAPTURE", d))
     for key in ("WAYLAND_DISPLAY","HYPRLAND_INSTANCE_SIGNATURE","SWAYSOCK","DISPLAY"):
         env.pop(key, None)
+    # Exercise the opt-in QML fetch path without ever contacting a weather service.
+    curl = work/"curl"
+    curl.write_text("""#!/usr/bin/env python3
+import json,time
+print(json.dumps({"current":{"time":int(time.time()),"weather_code":61}}))
+""")
+    curl.chmod(0o700)
+    env["PATH"] = d + ":" + env["PATH"]
     config = work/"sway.conf"
     config.write_text("swaybg_command -\noutput HEADLESS-1 mode 1600x900\noutput HEADLESS-2 mode 1920x1080 scale 1.25\n")
     with subprocess.Popen(["pipewire"], env=env, stderr=subprocess.DEVNULL) as pw, \

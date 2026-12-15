@@ -15,7 +15,7 @@ PanelWindow {
   readonly property string workspace: Model.workspaceKey(monitor?.activeWorkspace)
   readonly property var conditions: manager.conditions
   readonly property string current: Model.resolve(config,manager.index,
-      [workspace,conditions.weather,conditions.period,conditions.theme])
+      [workspace,conditions.weather,conditions.period,conditions.theme],manager.prefs)
   readonly property var row: manager.index[current] || null
   readonly property var monitor: Hyprland.monitorFor(outputScreen)
   property var clients: !monitor ? [] : Hyprland.toplevels.values
@@ -47,6 +47,7 @@ PanelWindow {
     screenName: layer.connector
     paused: layer.stopped
     limit: layer.manager.policy.cap
+    retry: layer.manager.sceneRetry
   }
   Deck {
     id: surface

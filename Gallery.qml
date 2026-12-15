@@ -70,7 +70,7 @@ Rectangle {
   }
   function star() { if (uid) manager.save({stars:Model.toggle(manager.prefs.stars,uid)}) }
   function enqueue() {
-    if (!uid || selected.kind === "unsupported") return
+    if (!uid || !Model.playable(selected,manager.prefs)) return
     const queue = Model.toggle(config.queue,uid)
     manager.setOutput(target,{queue, minutes:queue.length > 1 ? config.minutes : 0})
   }
@@ -466,6 +466,12 @@ Rectangle {
                 canPanX: view.panX
                 canPanY: view.panY
               }
+            }
+            Action {
+              visible: gallery.sceneEnabled && Model.playable(gallery.selected,gallery.manager.prefs)
+              label: gallery.tr.t(gallery.queued ? "remove" : "add")
+              filled: true
+              onTriggered: gallery.enqueue()
             }
             Loader {
               Layout.fillWidth: true

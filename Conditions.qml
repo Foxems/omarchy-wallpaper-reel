@@ -14,9 +14,18 @@ Item {
   readonly property string weather: fresh ? report.weather : ""
   readonly property string period: Model.period(now, fresh ? report.days : null)
   readonly property string theme: Commons.Color.background.hslLightness >= 0.5 ? "light" : "dark"
-  readonly property string coordinates: online ? location.lat+","+location.lon : ""
+  property double attempted: 0
+  readonly property string coordinates: location ? location.lat+","+location.lon : ""
+  onOnlineChanged: {
+    if (!online) {
+      refresh.stop()
+      update.stop()
+      if (fetch.running) fetch.running = false
+    } else update.restart()
+  }
   onCoordinatesChanged: {
     report = null
+    attempted = 0
     if (fetch.running) fetch.running = false
     if (online) update.restart()
   }
@@ -29,8 +38,7 @@ Item {
   }
   Timer {
     interval: 1800000
-    running: conditions.online
-    repeat: true
+    id: refresh
     onTriggered: update.restart()
   }
   Timer {
@@ -39,6 +47,15 @@ Item {
     onTriggered: {
       if (!conditions.online) return
       if (fetch.running) { restart(); return }
+      const remaining = conditions.attempted + 1800000 - Date.now()
+      if (remaining > 0 && remaining <= 1800000) {
+        refresh.interval = remaining
+        refresh.restart()
+        return
+      }
+      conditions.attempted = Date.now()
+      refresh.interval = 1800000
+      refresh.restart()
       fetch.request = conditions.coordinates
       fetch.command = ["curl","-q","--silent","--fail","--max-time","8","--max-filesize","16384",
         "https://api.open-meteo.com/v1/forecast?latitude="+conditions.location.lat+

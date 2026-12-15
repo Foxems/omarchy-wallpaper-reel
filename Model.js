@@ -64,8 +64,14 @@ function toggle(list, id) {
   return list.includes(id) ? list.filter(v => v !== id) : list.concat(id)
 }
 
-function next(output, index) {
-  const q = output.queue.filter(id => index[id] && index[id].kind !== "unsupported")
+function playable(row, prefs) {
+  if (!row || row.kind === "unsupported") return false
+  if (row.kind !== "scene") return true
+  return !!prefs?.steam && !!prefs.scenes && prefs.styles[row.uid]?.sceneRev === row.sceneRev
+}
+
+function next(output, index, prefs) {
+  const q = output.queue.filter(id => playable(index[id],prefs))
   return q.length ? q[(q.indexOf(output.current)+1)%q.length] : ""
 }
 
@@ -115,10 +121,10 @@ function assigned(output) {
   return !!(output.current || output.minutes || Object.keys(output.rules || {}).length)
 }
 
-function resolve(output, index, slots) {
+function resolve(output, index, slots, prefs) {
   for (const slot of slots) {
     const uid = output.rules?.[slot]
-    if (uid && index[uid] && index[uid].kind !== "unsupported") return uid
+    if (uid && playable(index[uid],prefs)) return uid
   }
   return output.current
 }

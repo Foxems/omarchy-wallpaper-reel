@@ -130,13 +130,21 @@ ShellRoot {
         break
       case 22: host.capture("assignments"); return
       case 23:
-        service.restore()
+        if (service.conditions.online) throw Error("unexpected network")
+        service.save({location:{lat:50,lon:14}})
         break
       case 24:
+        if (!service.conditions.weather) { restart(); return }
+        if (service.conditions.weather !== "rain") throw Error("weather")
+        service.save({location:null})
+        if (service.conditions.online || service.conditions.weather) throw Error("forget location")
+        service.restore()
+        break
+      case 25:
         if (service.applied) throw Error("restore")
         service.opened = false
         break
-      case 25:
+      case 26:
         if (service.gallery || service.jobs.length || service.rows.length) throw Error("gallery cleanup")
         console.log("Reel passed")
         Qt.quit()

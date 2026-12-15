@@ -59,7 +59,7 @@ ColumnLayout {
            ? panel.audio.device : panel.tr.t("systemOutput")
     filled: true
     onTriggered: {
-      const names = [""].concat(panel.manager.sound.devices.map(d => d.description))
+      const names = [""].concat(panel.manager.sound.devices.map(d => d.description).filter(n => n && n.length <= 512))
       panel.save({device:names[(names.indexOf(panel.audio.device)+1)%names.length]})
     }
   }

@@ -25,6 +25,7 @@ Item {
     paused: deck.paused || deck.front !== this || row?.uid !== deck.row?.uid
     quiet: deck.quiet
     onReadyChanged: if (ready) Qt.callLater(deck.present)
+    onFailedChanged: if (failed && deck.pending === this) deck.front.row = null
   }
   Slot { id: first }
   Slot { id: second; opacity: 0 }

@@ -35,6 +35,7 @@ Item {
     needed: reel.opened || Object.values(reel.prefs.outputs).some(o =>
         Object.keys(o.rules || {}).some(k => Model.periods.includes(k) || Model.skies.includes(k)))
   }
+  property int sceneRetry: 0
   property alias sound: soundPolicy
   Sound {
     id: soundPolicy
@@ -89,6 +90,7 @@ Item {
     const styles = Object.assign({}, prefs.styles)
     styles[uid] = style
     setOutput(name, {current:uid}, styles)
+    if (index[uid]?.kind === "scene") sceneRetry++
   }
   function assign(name,slot,uid,style) {
     if (!name || !slot) return
@@ -106,7 +108,7 @@ Item {
     save({outputs})
   }
   function advance(name) {
-    const uid = Model.next(output(name),index)
+    const uid = Model.next(output(name),index,prefs)
     if (uid) setOutput(name, {current:uid})
   }
   function start() {
