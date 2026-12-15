@@ -458,7 +458,7 @@ Rectangle {
               Action {
                 visible: view.movie && gallery.canUse && !gallery.loadingMovie
                 anchors.centerIn: parent
-                label: gallery.preview ? "" : ""
+                label: gallery.preview ? "" : ""
                 Accessible.name: gallery.tr.t("preview")
                 opacity: gallery.preview && !previewHover.hovered ? 0 : 1
                 color: gallery.ink.background

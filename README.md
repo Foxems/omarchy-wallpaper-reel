@@ -18,7 +18,7 @@
 
 ## Install
 
-Wallpaper Reel **0.2.1** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
+Wallpaper Reel **0.2.2** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
 
 **Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. On Omarchy, install missing packages with:
 
@@ -110,7 +110,7 @@ For sound, select a video with an audio track and choose **Adjust → Unmute**. 
 | Ctrl+F | Focus title or extension search |
 | Arrows | Move through the grid; Left/Right adjust a focused slider |
 | Enter | Leave search, open compact details or apply the ready selection |
-| Space | Play or pause the selected clip preview |
+| Space | Play or stop the selected clip preview |
 | F / P | Toggle favorite / membership in the current display's playlist |
 | Tab / Shift+Tab | Move through controls; Enter or Space activates a focused button |
 | F1 / Esc | Settings and shortcuts / back, clear search or close |
@@ -129,7 +129,9 @@ Use **A–Z** to switch to newest first. Favorites and playlist changes save imm
 | Scene packages | Experimental external renderer for trusted scenes. Poster previews only in the gallery. |
 | Web pages, applications, standalone scripts and unrecognized projects | Unsupported. A local poster may still be shown. |
 
-Only visible grid cells and a small buffer request still thumbnails. Selecting a video displays the poster and checks the clip’s dimensions and audio. You can adjust it and choose **Apply** as soon as the check finishes. Only playback or applying a wallpaper needs a playable cache file. Compatible H.264 MP4s are repackaged without re-encoding the video. A lower frame cap, incompatible codec, rotation or resizing can still require conversion. Reel shows progress when duration is known.
+Select a compatible H.264 MP4 to play a silent 15-second preview. Turn this off under **Settings → Playback**. Press **Space** to stop and release the preview player. Press it again for continuous playback with the selected audio settings.
+
+Reel checks the file header and uses an isolated ffprobe process to inspect the streams. **Use trusted media.** Qt Multimedia opens qualifying originals directly inside the shell and plays them at source FPS. The desktop keeps its own FPS limit. Applying a lower cap can still take time, as can resizing, rotation or playback of other codecs. Reel uses the FFmpeg command-line tool for posters, repackaging and conversion, with progress when duration is known. See [measurements](PERFORMANCE.md) and the [security model](NOTICES.md#security-model).
 
 **Settings → Playback → Use VA-API for conversion** optionally gives the isolated converter GPU access. If the driver rejects the encode, Reel retries on the CPU. The setting affects new conversions. It never changes originals. The longest prepared edge is 3,840 pixels; inputs over 50 megapixels, reported clip durations over ten minutes, files failing preparation limits or unsupported codecs are rejected. The library is capped at 10,000 entries.
 
@@ -170,7 +172,7 @@ Settings live in `$XDG_DATA_HOME/wallpaper-reel.json` (default `~/.local/share/w
 ## Troubleshooting
 
 - **No Reel button:** check `omarchy plugin list` and the Switchboard version. Enable its links row, use `> reel`, or use the IPC command directly. Reload the shell after updating a cached dock.
-- **No preview:** check `ffmpeg -version`, `ffprobe -version`, available disk space and Bubblewrap support. Decoder isolation is required; there is no unsandboxed fallback. Try a short ordinary MP4 or a JPEG. A failed active item leaves the native layer visible.
+- **No preview:** check `ffmpeg -version`, `ffprobe -version`, available disk space and Bubblewrap support. The metadata probe and conversion tools require isolation. Try a short ordinary MP4 or a JPEG. A failed active item leaves the native layer visible.
 - **Missing entries:** check the exact folder, file permissions, and whether a Steam download finished. Symbolic links to media are skipped. Renaming a local file changes its identity. If watches fail, check the system inotify watch limit.
 - **Playback is expensive:** choose a smaller source, cap FPS, use mute and leave **Pause on battery** on. Color effects add a rendering pass. Check hardware decode and compositor support before assuming a driver is accelerating playback. See [measurements](PERFORMANCE.md).
 - **Settings error:** check the data directory and free space. Back up an unreadable JSON file before moving it aside while Reel is disabled. Invalid settings are not silently overwritten.

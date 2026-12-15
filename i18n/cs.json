@@ -11,7 +11,7 @@
   "emptyQueue":"Pro střídání přidejte alespoň dvě tapety.", "empty":"Vložte obrázky nebo videa do ~/Pictures/Wallpapers.",
   "display":"Monitor", "blocked":"Pouze náhled. Projekt neobsahuje podporované médium.",
   "broken":"Médium nelze připravit. Zkontrolujte soubor, FFmpeg a Bubblewrap.", "preparing":"Připravuji náhled…",
-  "preview":"Přehrát nebo pozastavit náhled", "cover":"Vyplnit", "fit":"Vejít", "stretch":"Roztáhnout", "adjust":"Upravit",
+  "preview":"Přehrát nebo zastavit náhled", "cover":"Vyplnit", "fit":"Vejít", "stretch":"Roztáhnout", "adjust":"Upravit",
   "remove":"− Seznam", "add":"+ Seznam", "next":"Další", "minutes":"%1 min", "manual":"Ručně",
   "clean":"Odebrat chybějící", "missing":"Soubor není dostupný", "native":"Pozadí Omarchy",
   "restore":"Obnovit", "apply":"Použít", "restoreAll":"Obnovit Omarchy na všech monitorech",

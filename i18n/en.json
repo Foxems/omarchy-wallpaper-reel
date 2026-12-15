@@ -11,7 +11,7 @@
   "emptyQueue":"Add two wallpapers to enable rotation.", "empty":"Put images or clips in ~/Pictures/Wallpapers to get started.",
   "display":"Display", "blocked":"Preview only. This project has no supported local media.",
   "broken":"Could not prepare media. Check the file, FFmpeg and Bubblewrap.", "preparing":"Preparing preview…",
-  "preview":"Play or pause preview", "cover":"Fill", "fit":"Fit", "stretch":"Stretch", "adjust":"Adjust",
+  "preview":"Play or stop preview", "cover":"Fill", "fit":"Fit", "stretch":"Stretch", "adjust":"Adjust",
   "remove":"− Playlist", "add":"+ Playlist", "next":"Next", "minutes":"%1 min", "manual":"Manual",
   "clean":"Remove missing entries", "missing":"File unavailable", "native":"Omarchy background",
   "restore":"Restore", "apply":"Apply", "restoreAll":"Restore Omarchy on all displays",
