@@ -20,10 +20,10 @@
   <path d="M0 384H1200" stroke="#317b74" stroke-width="24"/>
   <g fill="#211d1f" font-family="JetBrainsMono NF,monospace" font-size="21" font-weight="bold" letter-spacing="2">
     <text x="48" y="65">FOXEMS / OMARCHY PLUGINS</text>
-    <text x="500" y="65">V0.1 / № 05</text>
+    <text x="500" y="65">V0.2 / № 05</text>
     <path d="M48 85H707" stroke="#211d1f" stroke-width="2"/>
     <text x="38" y="199" font-family="Adwaita Sans" font-weight="900" letter-spacing="-2" font-size="90">Wallpaper Reel</text>
-    <text x="48" y="269">STILLS / MOTION / PLAYLISTS</text>
+    <text x="48" y="269">WORKSPACES / WEATHER / SOUND</text>
   </g>
   <use href="#spark" transform="translate(744 50)" stroke="#211d1f"/>
   <use href="#spark" transform="translate(1144 59) scale(.8)" stroke="#f6e8ca"/>

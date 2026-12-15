@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#first-run">First run</a> · <a href="#controls">Controls</a> · <a href="#workshop">Workshop</a> · <a href="PERFORMANCE.md">Measurements</a> · <a href="#restore">Restore</a>
+  <a href="#install">Install</a> · <a href="#first-run">First run</a> · <a href="#automatic-wallpapers">Automation</a> · <a href="#playback-and-sound">Sound</a> · <a href="#controls">Controls</a> · <a href="#workshop">Workshop</a> · <a href="PERFORMANCE.md">Measurements</a> · <a href="#restore">Restore</a>
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 
 ## Install
 
-Wallpaper Reel **0.1.0** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
+Wallpaper Reel **0.2.0** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
 
 **Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. On Omarchy, install missing packages with:
 
@@ -70,10 +70,38 @@ These two copies are independent of the plugin installer. Remove them when unins
 
 <p align="center">
   <a href="assets/controls.png"><img src="assets/controls.png" width="70%" alt="Clip adjustments with speed and FPS controls"></a>
-  <a href="assets/settings.png"><img src="assets/settings.png" width="25%" alt="Battery and Workshop settings on a compact display"></a>
+  <a href="assets/settings.png"><img src="assets/settings.png" width="25%" alt="Playback and battery settings on a compact display"></a>
 </p>
 
 For example, apply a muted MP4 at 75% speed and 24 FPS on the external monitor. Switch to the laptop display, add two photos, select **Next** and set **15 min**. Closing the panel leaves both displays running. Reopening the panel does not start a second desktop renderer.
+
+## Automatic wallpapers
+
+Select a display and a wallpaper. Open **Automatic wallpapers** under the preview. Click **Use on workspace** to pin it to the current Hyprland workspace, or choose a condition like **Sunset**. The rule saves immediately with the current adjustments. Each display has its own rules. Remove a rule with the × beside its name.
+
+Reel checks **workspace → weather → time → theme → default** in order. Missing or unsupported rule targets are skipped. **Apply** changes the default. **Restore** clears the display's assignments and rules, leaving the playlist intact. A different active rule holds playlist rotation until the default returns. Native media changes use a short crossfade when playing.
+
+- **Offline** uses local time. Sunrise runs from 06–08, day from 08–18, sunset from 18–20 and night from 20–06. Light and dark follow Omarchy's background color.
+- **Optional weather and sun times** use **Settings → Time & weather**. Enter approximate latitude and longitude and choose **Save & enable**. Reel stores them in its local settings file and sends them via curl to [Open-Meteo](https://open-meteo.com/en/docs) every 30 minutes while the gallery or a time or weather rule is active. Sunrise and sunset each cover 30 minutes on either side of the event. Without fresh data Reel uses local hours and skips weather. **Disable & forget** clears the saved coordinates and stops requests.
+
+<p align="center">
+  <a href="assets/assignments.png"><img src="assets/assignments.png" width="31%" alt="Assign a wallpaper by workspace or condition"></a>
+  <a href="assets/schedule.png"><img src="assets/schedule.png" width="31%" alt="Local clock and optional weather settings"></a>
+  <a href="assets/sound.png"><img src="assets/sound.png" width="31%" alt="Sound settings with automatic muting and output choice"></a>
+</p>
+
+## Playback and sound
+
+| Profile | Video cap | Idle pause | When covered | Fullscreen on that display |
+| --- | --- | --- | --- | --- |
+| Eco | 15 FPS | 1 min | Pause | Unload video |
+| Balanced (default) | 30 FPS | 5 min | Pause | Unload video |
+| Performance | Per video | Off | Keep playing | Pause |
+| Custom | Choose a cap | Off or 1, 5, 15 min | Optional | Pause or unload |
+
+The lower of the profile and video caps wins. Changing the effective cap may prepare a new cached clip. Unloaded videos restart when the fullscreen app leaves. Coverage uses window geometry, so gaps can keep video running and transparent windows can pause it. Choose **Check GPU during playback** in Settings for a two-second check of the shell's video engine counters. Driver support varies. This is a diagnostic hint, not proof of the decoder used by one clip.
+
+For sound, select a video with an audio track and choose **Adjust → Unmute**. Set its volume and playback speed, preview it, then **Apply**. An audible preview mutes desktop players. **Settings → Sound** sets master volume, master mute, the output device and whether only the focused display plays sound. Reel can mix with other applications, lower its volume to 20%, or mute while another PipeWire playback stream is active. Silent open streams may also trigger this. A missing output device falls back to the system default.
 
 ## Controls
 
@@ -98,7 +126,8 @@ Use **A–Z** to switch to newest first. Favorites and playlist changes save imm
 | GIF | Converted to a looping clip |
 | Animated WebP, APNG | No animation support; a single frame may be available |
 | Workshop `video` or `image` project | Ordinary supported media named by `project.json`, inside the item directory |
-| Scene packages, web pages, applications, scripts, missing or unrecognized projects | Unsupported. A local poster may still be shown. No scene extraction, execution, interactivity or engine-specific property emulation. |
+| Scene packages | Experimental external renderer for trusted scenes. Poster previews only in the gallery. |
+| Web pages, applications, standalone scripts and unrecognized projects | Unsupported. A local poster may still be shown. |
 
 Only visible grid cells and a small buffer request still thumbnails. The inspector prepares one selection at a time. First use or changing the effective frame cap can take time: Reel decodes and normalizes media in isolation, then plays a cached copy. It never changes originals. The longest prepared edge is 3,840 pixels; inputs over 50 megapixels, reported clip durations over ten minutes, files failing preparation limits or unsupported codecs are rejected. The library is capped at 10,000 entries.
 
@@ -106,17 +135,25 @@ Only visible grid cells and a small buffer request still thumbnails. The inspect
 
 **Browse Workshop** opens the [official page](https://steamcommunity.com/app/431960/workshop/) in your default browser. Steam alone handles login, access, subscriptions, downloads and updates. Reel has no Steam API client, credential store, ownership check or downloader.
 
-Discovery is **off by default**. Only enable **Settings → Show local Workshop items** if you have permission to preview, convert, cache and display the content outside Wallpaper Engine. A subscription alone does not establish those rights. See [terms and uncertainties](NOTICES.md).
+Discovery is **off by default**. Only enable **Settings → Workshop → Show local Workshop items** if you have permission to preview, convert, cache and display the content outside Wallpaper Engine. A subscription alone does not establish those rights. See [terms and uncertainties](NOTICES.md).
 
-If Workshop is empty, check **Settings** for the scan result. Reel looks for Steam libraries and the Wallpaper Engine install manifest (`steamapps/appmanifest_431960.acf`). It can still read downloaded projects without that manifest. To [trigger Steam’s Workshop downloads](https://partner.steamgames.com/doc/features/workshop/implementation), install and launch Wallpaper Engine in Steam, then check **Downloads**. Once Steam finishes, reopen Reel or choose **Settings → Rescan library**. For playback, choose a **Video** or **Image** project. Scene packages remain preview-only.
+If Workshop is empty, check **Settings** for the scan result. Reel looks for Steam libraries and the Wallpaper Engine install manifest (`steamapps/appmanifest_431960.acf`). It can still read downloaded projects without that manifest. To [trigger Steam’s Workshop downloads](https://partner.steamgames.com/doc/features/workshop/implementation), install and launch Wallpaper Engine in Steam, then check **Downloads**. Once Steam finishes, reopen Reel or choose **Settings → Workshop → Rescan library**. For playback, choose a **Video** or **Image** project.
 
 Reel checks standard Linux, Flatpak and Snap Steam roots, reads modern and legacy `libraryfolders.vdf` paths and looks in each library's `steamapps/workshop/content/431960`. It reads project titles, file references and local previews. It does not search the whole disk. Keep non-default drives mounted and registered with Steam. Inotify refreshes the catalog on changes; reopen after mounting a drive if the mount itself emitted no event.
 
-There is no background network activity. **Browse Workshop** is an explicit browser handoff. Disabling discovery removes Workshop entries from the live catalog. Saved IDs and already prepared cache files can remain locally; they are not a replacement library and Reel requires a matching source to play them.
+Workshop discovery is local. **Browse Workshop** is an explicit browser handoff. Disabling discovery removes Workshop entries from the live catalog. Saved IDs and already prepared cache files can remain locally; they are not a replacement library and Reel requires a matching source to play them.
+
+### Experimental scene support
+
+**Settings → Workshop** checks for [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine#-common-options) in `/usr/bin` or `/usr/local/bin` and the official `steamapps/common/wallpaper_engine/assets` directory in a registered Steam library. Install these separately, rescan, and enable **Allow trusted scenes** only if you trust the renderer and the selected project.
+
+Choose a scene, set scaling, FPS and any supported project toggles or sliders, then choose **Apply scene** or pin it. Applying authorizes that project revision. Reapply after a project update. The renderer runs separately on each active display. It exits when paused, and restarts when playback resumes. Scenes are silent, use a maximum of 60 FPS and depend on backend compatibility. Web and application projects remain blocked. See the [isolation details](NOTICES.md).
+
+<a href="assets/workshop.png"><img src="assets/workshop.png" width="38%" alt="Workshop discovery, dependency checks and scene permissions"></a>
 
 ## Restore
 
-**Restore** releases one monitor and stops its rotation. **Settings → Restore Omarchy on all displays** releases every monitor, including disconnected displays. Favorites, styles and playlists stay available. The equivalent command is:
+**Restore** releases one monitor and stops its rotation. **Settings → Playback → Restore Omarchy on all displays** releases every monitor, including disconnected displays. Favorites, styles and playlists stay available. The equivalent command is:
 
 ```sh
 omarchy-shell foxems.wallpaper-reel restore

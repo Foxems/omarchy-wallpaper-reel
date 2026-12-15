@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "foxems.wallpaper-reel",
   "name": "Wallpaper Reel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Foxems",
   "license": "MIT",
-  "description": "A local wallpaper gallery with per-display playback and rotation.",
+  "description": "Wallpaper playlists, workspace pins and automatic backgrounds for each display.",
   "kinds": ["service", "bar-widget"],
   "entryPoints": { "service": "Reel.qml", "barWidget": "BarWidget.qml" },
   "barWidget": {
