@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "foxems.wallpaper-reel",
   "name": "Wallpaper Reel",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "Foxems",
   "license": "MIT",
   "description": "Wallpaper playlists, workspace pins and automatic backgrounds for each display.",

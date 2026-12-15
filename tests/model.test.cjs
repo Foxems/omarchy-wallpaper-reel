@@ -93,13 +93,19 @@ test("local clock, actual sun times, weather expiry and priorities",()=>{
   assert.equal(m.resolve({rules:{rain:"r",day:"d"}},{r:{},d:{}},["ws:5","rain","day"]),"r")
 })
 test("an unapproved or changed scene never replaces a usable rule",()=>{
-  const uid="a".repeat(32), rev="b".repeat(32)
+  const uid="a".repeat(32), rev="b".repeat(64)
   const scene={uid,sceneRev:rev,kind:"scene"}
   const prefs={...m.initial(),steam:true,scenes:true,styles:{[uid]:{sceneRev:rev}}}
   const index={[uid]:scene}
   const output={current:"base",queue:[uid],rules:{day:uid}}
   assert.equal(m.resolve(output,index,["day"],prefs),uid)
   assert.equal(m.next(output,index,{...prefs,scenes:false}),"")
-  scene.sceneRev="c".repeat(32)
+  scene.sceneRev="c".repeat(64)
   assert.equal(m.resolve(output,index,["day"],prefs),"base")
+  const legacy="c".repeat(32)
+  const style={fit:"fit",muted:true,fps:0,zoom:100,x:0,y:0,brightness:0,saturation:0,speed:100,volume:0,values:{}}
+  for (const sceneRev of [legacy,rev]) {
+    const state=m.validate({...prefs,styles:{[uid]:{...style,sceneRev}}})
+    assert.equal(m.playable({...scene,sceneRev},state),sceneRev===rev)
+  }
 })

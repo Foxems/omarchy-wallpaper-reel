@@ -37,12 +37,14 @@ if resuming:
 
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
+from contextlib import nullcontext
 import ctypes
 import errno
 import hashlib
 from pathlib import Path
 import re
 import resource
+import signal
 import stat
 import subprocess
 import tempfile
@@ -175,15 +177,69 @@ def backend(roots):
     return binary, assets
 
 
-def scene_revision(folder):
-    return key("".join(fingerprint(folder/name) for name in ("project.json","scene.pkg","scene.json")))
+def scene_revision(folder, *, snapshot=None, watch=None):
+    """Hash an ordered tree, optionally staging exactly the bytes being hashed."""
+    digest = hashlib.sha256(b"wallpaper-reel-scene-v2\0")
+    count = total = 0
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+    def visit(parent, name, relative):
+        nonlocal count, total
+        if len(relative.parts) > 32:
+            raise ValueError("scene tree too deep")
+        directory = os.open(name, flags | os.O_DIRECTORY, dir_fd=parent)
+        try:
+            if watch:
+                watch(folder/relative)
+            if snapshot:
+                (snapshot/relative).mkdir(mode=0o700)
+            names = []
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    count += 1
+                    if count > 4096:
+                        raise ValueError("too many scene entries")
+                    names.append(entry.name)
+            for child in sorted(names):
+                path = relative/child
+                info = os.stat(child, dir_fd=directory, follow_symlinks=False)
+                digest.update(os.fsencode(path) + b"\0")
+                if stat.S_ISDIR(info.st_mode):
+                    digest.update(b"D")
+                    visit(directory, child, path)
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("scene requires regular files")
+                with os.fdopen(os.open(child, flags, dir_fd=directory), "rb") as src:
+                    info = os.fstat(src.fileno())
+                    total += info.st_size
+                    if not stat.S_ISREG(info.st_mode) or total > 1024**3:
+                        raise ValueError("invalid or oversized scene")
+                    digest.update(b"F" + struct.pack(">Q", info.st_size))
+                    with ((snapshot/path).open("xb") if snapshot else nullcontext()) as out:
+                        remaining = info.st_size
+                        while remaining:
+                            chunk = src.read(min(remaining, 1024**2))
+                            if not chunk:
+                                raise ValueError("scene changed while reading")
+                            digest.update(chunk)
+                            if out:
+                                out.write(chunk)
+                            remaining -= len(chunk)
+                        if src.read(1):
+                            raise ValueError("scene changed while reading")
+        finally:
+            os.close(directory)
+
+    visit(None, folder, Path())
+    return digest.hexdigest()
 
 
-def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, display):
+def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, display, snapshot):
     if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", screen) or screen.startswith("-")
             or not re.fullmatch(r"wayland-[0-9]+", display) or not runtime.is_absolute()
             or fit not in ("fit", "cover", "stretch") or fps not in (15, 24, 30, 60)
-            or not isinstance(values, dict)):
+            or not re.fullmatch(r"[a-f0-9]{64}", revision) or not isinstance(values, dict)):
         raise ValueError("invalid scene options")
     binary, assets = backend(roots)
     if not binary or not assets:
@@ -191,9 +247,11 @@ def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, displ
     for root in roots:
         for folder in (root/"steamapps/workshop/content/431960").glob("*"):
             if (key(folder) != uid or not re.fullmatch("[0-9]{1,20}", folder.name)
-                    or folder.is_symlink() or not folder.is_dir() or scene_revision(folder) != revision):
+                    or folder.is_symlink() or not folder.is_dir()):
                 continue
-            _, _, _, kind, fields = project(folder)
+            if scene_revision(folder, snapshot=snapshot) != revision:
+                raise ValueError("scene changed; review and apply again")
+            _, _, _, kind, fields = project(snapshot)
             if kind != "scene":
                 raise ValueError("not a scene")
             # No Steam home, network, audio server, or shell interpolation. Only the
@@ -207,7 +265,7 @@ def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, displ
                    "/run/user/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0",
                    "--setenv", "XDG_SESSION_TYPE", "wayland", "--setenv", "XDG_RUNTIME_DIR", "/run/user",
                    "--setenv", "HOME", "/tmp/home", "--setenv", "PATH", "/usr/bin",
-                   "--ro-bind", str(assets), "/assets", "--ro-bind", str(folder), "/project",
+                   "--ro-bind", str(assets), "/assets", "--ro-bind", str(snapshot), "/project",
                    str(binary), "--assets-dir", "/assets", "--silent", "--no-audio-processing",
                    "--fps", str(fps), "--scaling", "fill" if fit == "cover" else fit,
                    "--screen-root", screen, "--bg", "/project"]
@@ -291,9 +349,12 @@ def scan(steam, watch=lambda path: None, *, roots=None):
                     row = items[key(folder)]
                     row["compat"] = item_type
                     if item_type == "scene":
-                        row.update(ext="SCENE", sceneRev=scene_revision(folder), fields=fields)
+                        row.update(ext="SCENE", fields=fields)
                         if binary and assets:
-                            row["kind"] = "scene"
+                            try:
+                                row.update(sceneRev=scene_revision(folder, watch=watch), kind="scene")
+                            except (OSError, ValueError):
+                                row["compat"] = "sceneInvalid"
                         else:
                             row["compat"] = "noRenderer" if not binary else "noAssets"
                 except OSError:
@@ -309,7 +370,7 @@ class Render:
         self.child = None
         self.cancelled = False
         self.gpu = False
-        self.normalize = False
+        self.sample = False
         self.rebuild = False
         self.duration = 0
         self.token = ""
@@ -386,8 +447,7 @@ class MediaLimit(ValueError):
 
 
 def probe(path, task, movie):
-    fields = ("stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,"
-              "sample_aspect_ratio,channels:stream_side_data=rotation:format=duration")
+    fields = "stream=codec_type,width,height:stream_side_data=rotation:format=duration"
     info = json.loads(isolate(path, ["ffprobe", "-show_entries", fields, "-of", "json"],
                               subprocess.PIPE, task))
     video = next(s for s in info["streams"] if s["codec_type"] == "video")
@@ -400,28 +460,7 @@ def probe(path, task, movie):
         raise MediaLimit
     if min(w, h) <= 0 or not 0 <= duration <= 600:
         raise ValueError
-    video["tracks"] = len(info["streams"])
-    return dict(width=w, height=h, audio=movie and bool(audio)), video, audio, duration
-
-
-def can_copy(path, video, rate):
-    # Both reported rates must fit. Unknown rates, rotation and non-square
-    # pixels use the normal conversion path so caps and framing still work.
-    if (path.suffix.lower() not in (".mp4", ".m4v") or video.get("codec_name") != "h264"
-            or video.get("pix_fmt") != "yuv420p" or max(video["width"], video["height"]) > 3840
-            or video.get("sample_aspect_ratio", "1:1") not in ("1:1", "N/A")
-            or any(s.get("rotation") for s in video.get("side_data_list", []))):
-        return False
-    if not rate:
-        return True
-    try:
-        for field in ("avg_frame_rate", "r_frame_rate"):
-            n, d = map(int, video[field].split("/"))
-            if not (d > 0 and 0 < n <= rate*d):
-                return False
-    except (KeyError, ValueError):
-        return False
-    return True
+    return dict(width=w, height=h, audio=movie and bool(audio)), duration
 
 
 # Cache only the small metadata record. Never cache open files or frames.
@@ -447,45 +486,17 @@ def movie_info(path, task):
     return result
 
 
-def direct_mp4(path, video, audio, duration, rate):
-    # Restrict the direct Qt path to ordinary, self-contained-looking MP4s.
-    # Require both a recognized file header and the isolated stream probe.
-    if (duration <= 0 or video["tracks"] != 1 + bool(audio) or not can_copy(path, video, rate)
-            or (audio and (audio.get("codec_name") != "aac" or audio.get("channels", 9) > 2))):
-        return False
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            return False
-        header = f.read(12)
-    return (header[4:8] == b"ftyp" and 16 <= int.from_bytes(header[:4], "big") <= 4096
-            and header[8:12] in (b"isom", b"iso2", b"iso4", b"iso5", b"iso6",
-                                 b"mp41", b"mp42", b"avc1", b"M4V "))
-
-
-def encode_movie(path, args, scale, tmp, task, video, audio, rate):
+def encode_movie(path, args, scale, tmp, task, rate):
     mux = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
     sound = ["-map", "0:a:0?", "-ac", "2", "-c:a", "aac"]
-    if not task.normalize and can_copy(path, video, rate):
-        # Rebuild the container inside Bubblewrap. Never give Qt the source
-        # path, external tracks, chapters or arbitrary attachment streams.
-        copy_sound = not audio or (audio.get("codec_name") == "aac" and audio.get("channels", 9) <= 2)
-        tracks = ["-map", "0:a:0?", "-c:a", "copy"] if copy_sound else sound
-        try:
-            isolate(path, args + tracks + ["-c:v", "copy"] + mux, tmp, task)
-            if tmp.tell():
-                return "copy"
-        except subprocess.CalledProcessError:
-            if task.cancelled:
-                raise
-        tmp.seek(0)
-        tmp.truncate()
+    if task.sample:
+        sound = ["-an", "-t", "15"]
     if task.duration >= 0.001 and task.token:
         args += ["-progress", "pipe:2", "-nostats"]
         emit(progress=task.token, percent=0)
     fps = ["-fpsmax", str(rate)] if rate else []
     if task.gpu:
-        # Only conversion gets a render node. Probes, poster extraction and
-        # packet copies keep the original device-free sandbox.
+        # Probes and posters keep the device-free sandbox.
         for node in sorted(Path("/dev/dri").glob("renderD[0-9]*"))[:2]:
             if not node.is_char_device():
                 continue
@@ -513,12 +524,13 @@ def prepare(row, mode, rate=0, task=None):
     movie = mode != "thumb" and row["kind"] == "motion"
     rate = max(0, min(120, int(rate))) if movie else 0
     if movie:
-        info, video, audio, duration = movie_info(path, task)
-        if not task.normalize and direct_mp4(path, video, audio, duration, rate):
-            return dict(info, url=path.as_uri(), method="direct")
+        info, duration = movie_info(path, task)
         if mode == "inspect":
             return info
-    variant = "normalized" if movie and task.normalize else mode
+        if task.sample:
+            rate = 24
+    # Separate keys prevent reuse of pre-0.3.1 stream copies.
+    variant = ("sample" if task.sample else "encoded") if movie else mode
     stem = CACHE / f"{row['rev']}-{variant}-{rate}"
     dest = stem.with_suffix(".mp4" if movie else ".jpg")
     meta = stem.with_suffix(".json")
@@ -526,6 +538,7 @@ def prepare(row, mode, rate=0, task=None):
         try:
             cached = json.loads(read(meta,4096))
             if (isinstance(cached,dict) and cached.get("url") == dest.as_uri()
+                    and (not movie or cached.get("method") in ("encode", "vaapi"))
                     and all(isinstance(cached.get(k),int) and 0 < cached[k] <= 50000000 for k in ("width","height"))):
                 if time.time() - dest.stat().st_mtime > 3600:
                     dest.touch()
@@ -534,17 +547,19 @@ def prepare(row, mode, rate=0, task=None):
             pass
     if movie:
         result = dict(info)
+        if task.sample:
+            result["audio"] = False
     else:
-        result, _, _, _ = probe(path, task, False)
+        result, _ = probe(path, task, False)
     result["url"] = dest.as_uri()
-    edge = 480 if mode == "thumb" else 3840
+    edge = 480 if mode == "thumb" else 960 if task.sample else 3840
     scale = f"scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease:force_divisible_by=2"
     args = ["ffmpeg", "-map", "0:v:0", "-map_metadata", "-1", "-map_chapters", "-1",
             "-filter_threads", "2", "-threads", "3"]
     with tempfile.NamedTemporaryFile(dir=CACHE, prefix=".render-", delete_on_close=False) as tmp:
         if movie:
-            task.duration = duration
-            result["method"] = encode_movie(path, args, scale, tmp, task, video, audio, rate)
+            task.duration = min(15, duration) if task.sample else duration
+            result["method"] = encode_movie(path, args, scale, tmp, task, rate)
         else:
             args += ["-vf", scale, "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "pipe:1"]
             isolate(path, args, tmp, task)
@@ -574,7 +589,7 @@ def render(row, request, task):
             raise ValueError
         task.token = request["key"]
         task.gpu = request.get("gpu") is True
-        task.normalize = request.get("normalize") is True
+        task.sample = request.get("sample") is True and request["mode"] == "play"
         task.rebuild = request.get("rebuild") is True
         try:
             result = prepare(row, request["mode"], request["rate"], task)
@@ -634,7 +649,7 @@ def trim_cache(mode="limit", keep=()):
             continue
         if mode == "limit" and path.name.startswith(".render-") and now - info.st_mtime > 600:
             path.unlink(missing_ok=True)
-        elif re.fullmatch(r"[0-9a-f]{32}-(thumb|play|normalized)-\d+\.(jpg|mp4|json)", path.name):
+        elif re.fullmatch(r"[0-9a-f]{32}-(thumb|play|normalized|sample|encoded)-\d+\.(jpg|mp4|json)", path.name):
             entries.setdefault(path.stem, []).append((path, info.st_mtime, info.st_size))
     def last_used(files):
         return max(modified for _, modified, _ in files)
@@ -746,12 +761,19 @@ def main():
             deadline = None
 
 
+def stop_scene(signum, frame):
+    # Unwind subprocess.run and the snapshot context on pause or plugin unload.
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 8 and sys.argv[1] == "--scene":
         uid, revision, screen, fps, options = sys.argv[2:7]
-        cmd = scene_command(libraries(lambda _: None), uid, revision, screen, int(fps),
-                            sys.argv[7], json.loads(options), Path(os.environ["XDG_RUNTIME_DIR"]),
-                            os.environ["WAYLAND_DISPLAY"])
-        os.execv(cmd[0], cmd)
+        signal.signal(signal.SIGTERM, stop_scene)
+        with tempfile.TemporaryDirectory(prefix="wallpaper-reel-") as staging:
+            cmd = scene_command(libraries(lambda _: None), uid, revision, screen, int(fps),
+                                sys.argv[7], json.loads(options), Path(os.environ["XDG_RUNTIME_DIR"]),
+                                os.environ["WAYLAND_DISPLAY"], Path(staging)/"project")
+            sys.exit(subprocess.run(cmd).returncode)
     else:
         main()

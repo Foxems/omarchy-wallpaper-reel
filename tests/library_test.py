@@ -95,16 +95,24 @@ class Library(unittest.TestCase):
         meta = folder/"project.json"
         meta.write_text(json.dumps(doc))
         (folder/"scene.pkg").write_bytes(b"fixture")
+        asset = folder/"materials/texture.bin"
+        asset.parent.mkdir()
+        asset.write_bytes(b"original")
+        assets = apps/"common/wallpaper_engine/assets"
+        assets.mkdir(parents=True)
         uid = lib.key(folder)
         with patch.object(lib,"backend",return_value=(None,None)):
             self.assertEqual(lib.scan(True)[uid]["compat"],"noRenderer")
-        with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),apps)):
-            row = lib.scan(True)[uid]
+        with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),assets)):
+            watched = set()
+            row = lib.scan(True,watch=watched.add)[uid]
+            self.assertIn(asset.parent,watched)
             self.assertEqual(row["kind"],"scene")
             self.assertEqual([x["name"] for x in row["fields"]],["bloom","speed","mode"])
             def command(values, screen="DP-1"):
+                stage = Path(tempfile.mkdtemp(dir=self.home))/"project"
                 return lib.scene_command([apps.parent],uid,row["sceneRev"],screen,30,"cover",
-                                         values,self.home,"wayland-1")
+                                         values,self.home,"wayland-1",stage)
             cmd = command({"speed":1.5,"bloom":True,"--bad":123})
             self.assertEqual(cmd[-4:],["--set-property","bloom=true","--set-property","speed=1.5"])
             self.assertIn("--unshare-all",cmd)
@@ -113,6 +121,13 @@ class Library(unittest.TestCase):
             self.assertEqual(command({"mode":4})[-1],"mode=4")
             with self.assertRaises(ValueError):
                 command({"mode":3})
+            self.assertNotIn(str(folder),cmd)
+            stamp = asset.stat()
+            asset.write_bytes(b"modified")
+            os.utime(asset, ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+            self.assertNotEqual(lib.scan(True)[uid]["sceneRev"],row["sceneRev"])
+            with self.assertRaisesRegex(ValueError,"scene changed"):
+                command({})
             # Exercise the actual namespace setup with a local probe instead of
             # requiring the optional engine, downloaded content or a compositor.
             with socket.socket(socket.AF_UNIX) as wayland:
@@ -120,54 +135,70 @@ class Library(unittest.TestCase):
                 probe = cmd[:cmd.index("/usr/bin/linux-wallpaperengine")]
                 subprocess.run(probe+["/usr/bin/python3","-I","-c",
                     "from pathlib import Path; assert Path('/project/scene.pkg').is_file(); "
+                    "assert Path('/project/materials/texture.bin').read_bytes() == b'original'; "
                     "assert Path('/run/user/wayland-0').is_socket(); "
                     "assert not Path('/home').exists()"], check=True, timeout=5)
+            asset.write_bytes(b"original")
             with self.assertRaises(ValueError):
                 command({"speed":99})
             with self.assertRaises(ValueError):
                 command({}, "--help")
+            (folder/"new-asset").write_bytes(b"extra")
+            with self.assertRaisesRegex(ValueError,"scene changed"):
+                command({})
+            (folder/"external").symlink_to(self.clip)
+            self.assertEqual(lib.scan(True)[uid]["compat"],"sceneInvalid")
+            with self.assertRaises(ValueError):
+                command({})
             meta.write_text('{"type":"web"}')
             with self.assertRaises(ValueError):
                 command({})
             self.assertEqual(lib.scan(True)[uid]["kind"],"unsupported")
 
-    def test_browse_and_copy(self):
+    def test_mp4_is_reencoded_for_preview_and_playback(self):
         path = self.clip.with_suffix(".mp4")
         subprocess.run(["ffmpeg","-v","error","-i",self.clip,"-r","30","-c:v","libx264",
                         "-pix_fmt","yuv420p","-c:a","aac",path],check=True)
         row = lib.scan(False)[lib.key(path)]
         details = lib.prepare(row,"inspect")
-        self.assertEqual(details, {"audio":True,"width":320,"height":180,
-                                   "method":"direct","url":path.as_uri()})
+        self.assertEqual(details, {"audio":True,"width":320,"height":180})
         self.assertFalse(list(lib.CACHE.iterdir()))
         bad_cover = self.home/"cover.jpg"
         bad_cover.write_bytes(b"bad")
         with patch.object(lib,"emit") as messages:
             lib.render(dict(row,poster=bad_cover),dict(mode="thumb",rev=row["rev"],key="thumb",rate=0),lib.Render())
             self.assertTrue(messages.call_args.kwargs["result"]["url"].endswith(".jpg"))
+        legacy = lib.CACHE/(row["rev"]+"-play-30.mp4")
+        legacy.write_bytes(b"old remux")
+        legacy.with_suffix(".json").write_text(json.dumps(dict(details,url=legacy.as_uri(),method="copy")))
+        sample = lib.Render()
+        sample.sample = True
+        with patch.object(lib,"isolate",wraps=lib.isolate) as isolated:
+            preview = lib.prepare(row,"play",30,sample)
+            playback = lib.prepare(row,"play",30)
+            self.assertEqual(isolated.call_count,2)
+            for call in isolated.call_args_list:
+                self.assertIn("libx264",call.args[1])
+                self.assertNotIn("copy",call.args[1])
+        self.assertNotEqual(preview["url"],playback["url"])
+        for result in (preview, playback):
+            self.assertTrue(result["url"].startswith(lib.CACHE.as_uri()+"/"))
+            self.assertEqual(result["method"],"encode")
+            self.assertNotEqual(result["url"],legacy.as_uri())
+        self.assertFalse(preview["audio"])
+        self.assertTrue(playback["audio"])
         with patch.object(lib,"isolate",side_effect=AssertionError("unexpected subprocess")):
-            self.assertEqual(lib.prepare(row,"play",30)["method"],"direct")
-        self.assertFalse(list(lib.CACHE.glob("*.mp4")))
-        with patch.object(lib,"direct_mp4",return_value=False):
-            self.assertEqual(lib.prepare(row,"play",30)["method"],"copy")
+            self.assertEqual(lib.prepare(row,"play",30),playback)
         task = lib.Render()
         task.token = "sample"
         with patch.object(lib,"emit") as messages:
             self.assertEqual(lib.prepare(row,"play",15,task)["method"],"encode")
             self.assertTrue(any(c.kwargs.get("progress") == "sample" for c in messages.call_args_list))
-        self.assertFalse(lib.can_copy(path,{"codec_name":"hevc"},30))
 
-    def test_direct_requires_matching_header_and_tracks(self):
+    def test_probe_cache_invalidates_on_change(self):
         path = self.home/"movie.mp4"
-        video = dict(tracks=1, codec_name="h264", pix_fmt="yuv420p", width=320, height=180)
         path.write_bytes(b"not an mp4")
-        self.assertFalse(lib.direct_mp4(path, video, None, 1, 0))
-        path.write_bytes(b"\0\0\0\x18ftypisom" + bytes(12))
-        self.assertTrue(lib.direct_mp4(path, video, None, 1, 0))
-        video["tracks"] = 2
-        self.assertFalse(lib.direct_mp4(path, video, None, 1, 0))
-        self.assertFalse(lib.direct_mp4(path, video, dict(codec_name="opus", channels=2), 1, 0))
-        with patch.object(lib, "probe", return_value=({},video,None,1)) as probe:
+        with patch.object(lib, "probe", return_value=({},1)) as probe:
             lib.movie_info(path, lib.Render())
             lib.movie_info(path, lib.Render())
             path.write_bytes(b"changed")

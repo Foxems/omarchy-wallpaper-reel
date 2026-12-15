@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import "Model.js" as Model
 
 Item {
   id: scene
@@ -11,7 +12,7 @@ Item {
   required property int retry
   onRetryChanged: if (failed) reconcile()
   required property int limit
-  readonly property bool trusted: allowed && !!row && options.sceneRev === row.sceneRev
+  readonly property bool trusted: allowed && Model.sceneDigest(row?.sceneRev) && options.sceneRev === row.sceneRev
   readonly property bool playing: renderer.running && !!request && renderer.startedFor === request
   readonly property bool failed: !!row && (!trusted || (!!request && failedFor === request))
   property string failedFor: ""

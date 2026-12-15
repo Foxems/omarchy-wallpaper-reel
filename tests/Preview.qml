@@ -34,7 +34,7 @@ ShellRoot {
   }
   Timer {
     id: timeout
-    interval: 5000
+    interval: 30000
     onTriggered: { throw Error("MP4 did not start at index "+host.index) }
   }
   Connections {
@@ -43,7 +43,7 @@ ShellRoot {
       if (!host.timing || !host.gallery.previewReady || host.gallery.uid !== host.ids[host.index]) return
       host.timing = false
       timeout.stop()
-      if (host.gallery.details.method !== "direct") throw Error("expected direct playback")
+      if (host.gallery.details.url || !host.gallery.sampling) throw Error("expected isolated preview")
       console.log("first frame",host.warm ? "repeat" : "first",host.index,Date.now()-host.started)
       dwell.start()
     }

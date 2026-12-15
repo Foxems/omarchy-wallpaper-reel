@@ -18,13 +18,11 @@
 
 ## Install
 
-Wallpaper Reel **0.3.0** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
+Wallpaper Reel **0.3.1** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
 
-**Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. On Omarchy, install missing packages with:
+**Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. Reel does not install packages. If needed, install `python`, `qt6-declarative`, `qt6-multimedia-ffmpeg`, `ffmpeg` and `bubblewrap` using your package manager before enabling it.
 
-```sh
-omarchy pkg add python qt6-declarative qt6-multimedia-ffmpeg ffmpeg bubblewrap
-```
+**Upgrading to 0.3.1:** Restart the Omarchy shell if the old plugin is still loaded. Videos are prepared again on first use. Previous scene approvals no longer authorize playback; review each trusted scene and apply it again.
 
 Review the code before enabling it. Shell plugins run with your user permissions. **From a local checkout**, run these commands in the directory containing this README. The link is for development; keep the checkout mounted at the same path.
 
@@ -40,10 +38,10 @@ omarchy-shell foxems.wallpaper-reel open
 For a **GitHub install**, use this command instead of linking a checkout.
 
 ```sh
-omarchy plugin install https://github.com/Foxems/omarchy-wallpaper-reel.git --enable
+omarchy plugin add https://github.com/Foxems/omarchy-wallpaper-reel.git --enable
 ```
 
-Update a git-managed install with `omarchy plugin update foxems.wallpaper-reel`. A linked development checkout updates in place. If QML stays cached, run `omarchy-shell shell reloadPlugins`.
+Update a git-managed install with `omarchy plugin update foxems.wallpaper-reel`. A linked development checkout updates in place. If QML stays cached after reloading plugins, run `omarchy restart shell`.
 
 ## Launcher and bar
 
@@ -119,7 +117,7 @@ For sound, select a video with an audio track and choose **Adjust → Unmute**. 
 
 ## System
 
-**Settings → System** samples the shared shell process every two seconds while the tab is open. CPU uses one core as 100%. Memory is RSS; VRAM and video engine activity depend on the driver's DRM counters. Video FPS counts frames delivered to Qt, not physical screen refreshes. Direct, remuxed and converted describe preparation, not the decoder.
+**Settings → System** samples the shared shell process every two seconds while the tab is open. CPU uses one core as 100%. Memory is RSS; VRAM and video engine activity depend on the driver's DRM counters. Video FPS counts frames delivered to Qt, not physical screen refreshes. The conversion label describes preparation, not the decoder.
 
 **Clear unused cache** removes generated media and metadata except revisions requested by active players and gallery jobs. Originals and preferences are never cleared. **Expire after 30 days** optionally prunes old entries at library worker startup. The existing 2 GiB size target still applies. Use **Rescan library** or **F5** after reconnecting a drive or resolving an error. Reel refreshes the monitor state after unlock and display changes.
 
@@ -158,9 +156,9 @@ Use **A–Z** to switch to newest first. Favorites and playlist changes save imm
 | Scene packages | Experimental external renderer for trusted scenes. Poster previews only in the gallery. |
 | Web pages, applications, standalone scripts and unrecognized projects | Unsupported. A local poster may still be shown. |
 
-Select a compatible H.264 MP4 to play a silent 15-second preview. Turn this off under **Settings → Playback**. Press **Space** to stop and release the preview player. Press it again for continuous playback with the selected audio settings.
+Select an MP4 to prepare a silent sample of up to 15 seconds, 960 pixels on the longest edge and 24 FPS. Turn this off under **Settings → Playback**. Press **Space** to stop and release the preview player. Press it again for continuous playback with the selected audio settings.
 
-Reel checks the file header and uses an isolated ffprobe process to inspect the streams. **Use trusted media.** Qt Multimedia opens qualifying originals directly inside the shell and plays them at source FPS. The desktop keeps its own FPS limit. Applying a lower cap can still take time, as can resizing, rotation or playback of other codecs. Reel uses the FFmpeg command-line tool for posters, repackaging and conversion, with progress when duration is known. See [measurements](PERFORMANCE.md) and the [security model](NOTICES.md#security-model).
+Reel inspects and decodes original media using ffprobe and FFmpeg inside Bubblewrap. Qt opens only generated JPEGs and re-encoded clips, including for previews. The first full playback can take longer than the sample. If preparation fails, Reel does not fall back to the original. See [measurements](PERFORMANCE.md) and the [security model](NOTICES.md#security-model).
 
 **Settings → Playback → Use VA-API for conversion** optionally gives the isolated converter GPU access. If the driver rejects the encode, Reel retries on the CPU. The setting affects new conversions. It never changes originals. The longest prepared edge is 3,840 pixels; inputs over 50 megapixels, reported clip durations over ten minutes, files failing preparation limits or unsupported codecs are rejected. The library is capped at 10,000 entries.
 
@@ -177,6 +175,8 @@ Reel checks standard Linux, Flatpak and Snap Steam roots, reads modern and legac
 Workshop discovery is local. **Browse Workshop** is an explicit browser handoff. Disabling discovery removes Workshop entries from the live catalog. Saved IDs and already prepared cache files can remain locally; they are not a replacement library and Reel requires a matching source to play them.
 
 ### Experimental scene support
+
+Scene approval covers all project paths and file contents, including nested assets. At each launch Reel creates and verifies a private snapshot, which the renderer reads instead of the live project. Projects must contain only regular files and directories, with at most 4,096 entries, 32 directory levels and 1 GiB of files. Allow space for one temporary copy per active display. Changed projects require renewed approval.
 
 **Settings → Workshop** checks for [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine#-common-options) in `/usr/bin` or `/usr/local/bin` and the official `steamapps/common/wallpaper_engine/assets` directory in a registered Steam library. Install these separately, rescan, and enable **Allow trusted scenes** only if you trust the renderer and the selected project.
 

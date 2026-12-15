@@ -16,7 +16,7 @@
   "otherMuted":"Muted · other audio", "lowered":"Volume lowered automatically",
   "systemTab":"System", "diagnostics":"Shell resources · shared across plugins",
   "stats":"CPU %1%   ·   RAM %2 MiB   ·   VRAM %3 MiB",
-  "displayStatus":"%1 · %2 · %3  %4", "direct":"Direct", "copy":"Remuxed", "encode":"Converted", "vaapi":"GPU converted",
+  "displayStatus":"%1 · %2 · %3  %4", "encode":"Converted", "vaapi":"GPU converted",
   "cache":"Media cache", "cacheHelp":"%1 MiB of generated files. Clearing skips active requests and leaves originals untouched.",
   "autoClean":"Expire after 30 days", "cleanCache":"Clear unused cache", "cacheError":"Cache unavailable. Check cache permissions.",
   "all":"All", "motion":"Live", "still":"Still", "stars":"Favorites", "queue":"Playlist",
@@ -92,7 +92,7 @@
   "clockHelp":"Assign variants under Automatic wallpapers. Local hours are sunrise 06–08, day 08–18, sunset 18–20 and night 20–06. Theme follows the Omarchy background color.",
   "pinHelp":"Choose a condition. Weather takes priority over time of day, then theme.",
   "mediaLimit":"Choose a file up to 50 megapixels and 10 minutes long.",
-  "mediaTimeout":"Preparation timed out. Try a smaller file or a higher FPS cap to avoid conversion.",
+  "mediaTimeout":"Preparation timed out. Try a smaller file or a lower FPS cap.",
   "mediaPermission":"Check read access to this file and write access to the cache.",
   "cacheFull":"Not enough space. Clear unused files in Settings → System.",
   "toolMissing":"Install Bubblewrap to prepare media.",
@@ -125,6 +125,7 @@
   "enableScenes":"Allow trusted scenes",
   "sceneHelp":"Poster preview only. Apply or pin to render on the desktop. Changes to a scene may require applying it again.",
   "sceneFailed":"Scene stopped. Check Workshop settings and apply again.",
+  "sceneInvalid":"Cannot verify this scene. Check for links, unreadable files or project size limits.",
   "sceneDisabled":"Enable trusted scenes in Settings → Workshop.",
   "applyScene":"Apply scene",
   "webProject":"Web projects are blocked.",
@@ -133,6 +134,6 @@
   "converting":"Preparing video · %1%",
   "starting":"Starting video…",
   "gpuEncode":"Use VA-API for conversion",
-  "gpuHint":"Allow FFmpeg to use the GPU when a clip needs encoding. Falls back to CPU. Compatible MP4s skip encoding automatically.",
+  "gpuHint":"Encode videos and previews in isolation using the GPU. Falls back to CPU. Original files stay unchanged.",
   "autoplay":"Preview selected MP4s silently for 15 s"
 }

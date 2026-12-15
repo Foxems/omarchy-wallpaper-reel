@@ -16,7 +16,7 @@
   "otherMuted":"Ztlumeno · jiný zvuk", "lowered":"Automaticky snížená hlasitost",
   "systemTab":"Systém", "diagnostics":"Zdroje prostředí · sdílené s ostatními doplňky",
   "stats":"CPU %1 %   ·   RAM %2 MiB   ·   VRAM %3 MiB",
-  "displayStatus":"%1 · %2 · %3  %4", "direct":"Přímo", "copy":"Bez překódování", "encode":"Převedeno", "vaapi":"Převedeno GPU",
+  "displayStatus":"%1 · %2 · %3  %4", "encode":"Převedeno", "vaapi":"Převedeno GPU",
   "cache":"Mezipaměť médií", "cacheHelp":"%1 MiB vytvořených souborů. Čištění přeskočí aktivní požadavky a neovlivní originály.",
   "autoClean":"Odstranit po 30 dnech", "cleanCache":"Vyčistit nepoužívané", "cacheError":"Mezipaměť není dostupná. Zkontrolujte oprávnění.",
   "all":"Vše", "motion":"Živé", "still":"Obrázky", "stars":"Oblíbené", "queue":"Seznam",
@@ -92,7 +92,7 @@
   "clockHelp":"Varianty nastavte v Automatických tapetách. Východ 06–08, den 08–18, západ 18–20, noc 20–06. Motiv sleduje barvu pozadí Omarchy.",
   "pinHelp":"Vyberte podmínku. Počasí má přednost před denní dobou a ta před motivem.",
   "mediaLimit":"Vyberte soubor do 50 megapixelů a 10 minut.",
-  "mediaTimeout":"Příprava trvala příliš dlouho. Zkuste menší soubor nebo vyšší limit FPS bez převodu.",
+  "mediaTimeout":"Příprava trvala příliš dlouho. Zkuste menší soubor nebo nižší limit FPS.",
   "mediaPermission":"Ověřte oprávnění ke čtení souboru a zápisu do mezipaměti.",
   "cacheFull":"Nedostatek místa. Vyčistěte mezipaměť v Nastavení → Systém.",
   "toolMissing":"Pro přípravu médií nainstalujte Bubblewrap.",
@@ -125,6 +125,7 @@
   "enableScenes":"Povolit důvěryhodné scény",
   "sceneHelp":"Pouze náhled. Pro zobrazení na ploše scénu použijte nebo přiřaďte. Po změně může být potřeba nové potvrzení.",
   "sceneFailed":"Scéna zastavena. Zkontrolujte Workshop a použijte znovu.",
+  "sceneInvalid":"Scénu nelze ověřit. Zkontrolujte odkazy, čitelnost souborů a velikost projektu.",
   "sceneDisabled":"Povolte důvěryhodné scény v Nastavení → Workshop.",
   "applyScene":"Použít scénu",
   "webProject":"Webové projekty jsou blokované.",
@@ -133,6 +134,6 @@
   "converting":"Příprava videa · %1 %",
   "starting":"Spouštím video…",
   "gpuEncode":"Převádět pomocí VA-API",
-  "gpuHint":"Povolit FFmpegu používat GPU při převodu. Při chybě se použije CPU. Kompatibilní MP4 se nepřevádějí.",
+  "gpuHint":"Převádět videa a náhledy v izolovaném prostředí pomocí GPU. Při chybě se použije CPU. Originály se nemění.",
   "autoplay":"Tichý náhled vybraných MP4 na 15 s"
 }

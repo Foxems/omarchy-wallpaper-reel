@@ -21,17 +21,13 @@ Item {
   property int limit: manager.policy.cap
   property bool paused: false
   readonly property bool movie: row?.kind === "motion"
-  // A gallery probe can supply the playable source itself. The desktop
-  // still requests its own rate so a preview never changes a saved FPS cap.
-  property string rejected: ""
-  readonly property bool normalize: !!row && rejected === row.rev
-  readonly property bool directPreview: movie && loadMovie && !normalize && dimensions?.method === "direct"
-  readonly property var result: directPreview ? dimensions : request.result
+  property bool sample: false
+  readonly property var result: request.result
   readonly property bool failed: !!result?.failed || !!content.item?.failed
   Connections {
     target: frame.manager
     function onRetryMedia() {
-      if (content.item?.failed && !frame.directPreview) {
+      if (content.item?.failed) {
         request.rebuild = true
         request.response = null
       }
@@ -51,9 +47,9 @@ Item {
   Job {
     id: request
     manager: frame.manager
-    row: frame.directPreview || (frame.movie && !frame.loadMovie) ? null : frame.row
-    normalize: frame.normalize
-    rate: frame.movie ? Model.rate(frame.options,frame.limit) : 0
+    row: frame.movie && !frame.loadMovie ? null : frame.row
+    sample: frame.sample
+    rate: frame.sample ? 24 : frame.movie ? Model.rate(frame.options,frame.limit) : 0
   }
   Rectangle { anchors.fill: parent; color: "black"; visible: frame.ready || frame.showingPoster }
   Image {
@@ -121,10 +117,6 @@ Item {
       MediaPlayer {
         id: player
         source: frame.movie ? frame.result?.url || "" : ""
-        onErrorOccurred: {
-          if (frame.row && (frame.result?.method === "direct" || frame.result?.method === "copy"))
-            frame.rejected = frame.row.rev
-        }
         videoOutput: output
         loops: MediaPlayer.Infinite
         playbackRate: frame.options.speed/100

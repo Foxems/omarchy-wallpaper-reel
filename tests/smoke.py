@@ -125,7 +125,8 @@ print(json.dumps({"current":{"time":int(time.time()),"weather_code":61}}))
                 finally:
                     keyboard.terminate()
             if preview:
-                assert not list((work/"cache"/"wallpaper-reel").glob("*.mp4"))
+                clips = list((work/"cache"/"wallpaper-reel").glob("*.mp4"))
+                assert clips and all(p.name.endswith("-sample-24.mp4") for p in clips)
                 raise SystemExit(0)
             state = work/"wallpaper-reel.json"
             data = json.loads(state.read_text())

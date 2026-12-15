@@ -6,10 +6,10 @@ QtObject {
   required property var row
   property string mode: "play"
   property int rate: 0
-  property bool normalize: false
+  property bool sample: false
   property bool rebuild: false
   readonly property string key: row && (mode === "thumb" || ["motion","still"].includes(row.kind))
-      ? [mode,row.uid,row.rev,rate,normalize].join(":") : ""
+      ? [mode,row.uid,row.rev,rate,sample].join(":") : ""
   property var response: null
   readonly property var result: response?.done.key === key ? response.result : null
   readonly property bool waiting: delay.running

@@ -21,6 +21,10 @@ function initial() {
   return {version:1, audio:audioDefaults, profile:"balanced", custom:profiles.balanced, steam:false, saver:true, stars:[], styles:{}, outputs:{}}
 }
 
+function sceneDigest(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+}
+
 function validate(s) {
   const id = v => typeof v === "string" && /^[a-f0-9]{32}$/.test(v)
   const list = a => Array.isArray(a) && a.length <= 10000 && a.every(id)
@@ -30,7 +34,8 @@ function validate(s) {
     const p = s.styles[key]
     if (!id(key) || !["cover","fit","stretch"].includes(p.fit) || typeof p.muted !== "boolean"
         || ![0,15,24,30,60].includes(p.fps)) throw Error("style")
-    if (p.sceneRev !== undefined && (!id(p.sceneRev) || !p.values ||
+    // Read legacy metadata revisions without accepting them as consent.
+    if (p.sceneRev !== undefined && ((!id(p.sceneRev) && !sceneDigest(p.sceneRev)) || !p.values ||
         Object.keys(p.values).length > 12 || Object.entries(p.values).some(([k,v]) =>
         !/^[a-zA-Z][a-zA-Z0-9_]{0,47}$/.test(k) || !(typeof v === "boolean" || Number.isFinite(v)))))
       throw Error("scene")
@@ -82,7 +87,7 @@ function toggle(list, id) {
 function playable(row, prefs) {
   if (!row || row.kind === "unsupported") return false
   if (row.kind !== "scene") return true
-  return !!prefs?.steam && !!prefs.scenes && prefs.styles[row.uid]?.sceneRev === row.sceneRev
+  return !!prefs?.steam && !!prefs.scenes && sceneDigest(row.sceneRev) && prefs.styles[row.uid]?.sceneRev === row.sceneRev
 }
 
 function next(output, index, prefs) {

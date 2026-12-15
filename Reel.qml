@@ -178,7 +178,7 @@ Item {
       if (!j || !j.key || j.result || j.waiting || busy[j.mode]) continue
       busy[j.mode] = j.key
       send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, gpu:prefs.gpu === true,
-            normalize:j.normalize, rebuild:j.rebuild, key:j.key})
+            sample:j.sample, rebuild:j.rebuild, key:j.key})
       j.rebuild = false
     }
   }

@@ -48,8 +48,9 @@ ShellRoot {
         break
       case 1:
         if (!gallery.canUse || !gallery.details.audio || !gallery.sampling || !gallery.previewReady ||
-            service.jobs.some(j => j.mode === "play" && j.row?.uid === gallery.uid))
-          throw Error("browsing a video should only need metadata and a poster")
+            gallery.details.url || !service.jobs.some(j => j.sample && j.row?.uid === gallery.uid &&
+                j.result?.method === "encode" && !j.result.audio))
+          throw Error("expected a silent, isolated sample and metadata-only inspection")
         gallery.togglePreview()
         if (gallery.requested) throw Error("stop preview")
         gallery.togglePreview()

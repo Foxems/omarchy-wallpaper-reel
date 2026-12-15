@@ -66,7 +66,7 @@ Rectangle {
     }
   }
   function startSample() {
-    if (!uid || autoUid !== uid || !inspectorVisible || inspection.result?.method !== "direct") return
+    if (!uid || autoUid !== uid || !inspectorVisible || !inspection.result?.width) return
     autoUid = ""
     sampling = true
     preview = true
@@ -117,7 +117,7 @@ Rectangle {
   function select(i) {
     if (i < 0 || i >= results.length) return
     chosen = results[i].uid
-    if (results[i].kind === "motion" && manager.prefs.autoplay !== false && !preview) {
+    if (results[i].ext === "MP4" && results[i].kind === "motion" && manager.prefs.autoplay !== false && !preview) {
       autoUid = chosen
       startSample()
     }
@@ -451,6 +451,7 @@ Rectangle {
                 row: gallery.selected
                 options: gallery.draft
                 loadMovie: gallery.requested
+                sample: gallery.sampling
                 poster: projectPoster.result
                 dimensions: inspection.result
                 paused: !gallery.requested
