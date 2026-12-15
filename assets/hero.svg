@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="780" viewBox="0 0 1200 390">
+  <defs>
+    <pattern id="screen" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#211d1f" opacity=".32"/></pattern>
+    <path id="spark" d="M-27 0H27M0-27V27M-19-19L19 19M-19 19L19-19" stroke-width="9"/>
+    <g id="film">
+      <rect width="316" height="241" rx="21" fill="#f6e8ca" stroke="#211d1f" stroke-width="12"/>
+      <path d="M20 21H300M20 220H300" stroke="#211d1f" stroke-width="11" stroke-dasharray="16 10"/>
+      <rect x="20" y="39" width="276" height="163" rx="5" fill="#317b74" stroke="#211d1f" stroke-width="10"/>
+      <circle cx="212" cy="98" r="37" fill="#ee5234" stroke="#f6e8ca" stroke-width="8"/>
+      <path d="M25 166L114 74L207 171L252 128L291 167V196H25Z" fill="#f6e8ca"/>
+      <path d="M25 191L114 100L140 128L119 123L108 142L97 135L61 180L108 160L158 196H25Z" fill="#211d1f"/>
+      <path d="M124 196L191 146L220 171L250 156L291 189V197H124Z" fill="#ee5234"/>
+    </g>
+  </defs>
+  <rect width="1200" height="390" fill="#f6e8ca"/>
+  <circle cx="1065" cy="50" r="289" fill="#ee5234"/>
+  <circle cx="1065" cy="50" r="289" fill="url(#screen)"/>
+  <path d="M0 316H1200" stroke="#211d1f" stroke-width="24"/>
+  <path d="M0 350H1200" stroke="#ee5234" stroke-width="24"/>
+  <path d="M0 384H1200" stroke="#317b74" stroke-width="24"/>
+  <g fill="#211d1f" font-family="JetBrainsMono NF,monospace" font-size="21" font-weight="bold" letter-spacing="2">
+    <text x="48" y="65">FOXEMS / OMARCHY PLUGINS</text>
+    <text x="500" y="65">V0.1 / № 05</text>
+    <path d="M48 85H707" stroke="#211d1f" stroke-width="2"/>
+    <text x="38" y="199" font-family="Adwaita Sans" font-weight="900" letter-spacing="-2" font-size="90">Wallpaper Reel</text>
+    <text x="48" y="269">STILLS / MOTION / PLAYLISTS</text>
+  </g>
+  <use href="#spark" transform="translate(744 50)" stroke="#211d1f"/>
+  <use href="#spark" transform="translate(1144 59) scale(.8)" stroke="#f6e8ca"/>
+  <g transform="translate(783 92) rotate(-9 158 120)">
+    <rect x="23" y="18" width="316" height="248" rx="24" fill="#211d1f"/>
+    <use href="#film"/>
+  </g>
+  <g transform="translate(730 285) rotate(-9)" stroke="#211d1f">
+    <circle r="62" fill="#ee5234" stroke-width="10"/>
+    <circle r="46" fill="#211d1f"/>
+    <g fill="#f6e8ca" stroke="none">
+      <circle cy="-28" r="12"/><circle cx="27" cy="-8" r="12"/><circle cx="16" cy="23" r="12"/>
+      <circle cx="-16" cy="23" r="12"/><circle cx="-27" cy="-8" r="12"/>
+    </g>
+    <circle r="6" fill="#ee5234"/>
+  </g>
+</svg>

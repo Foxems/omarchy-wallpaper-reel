@@ -1,0 +1,117 @@
+import QtQuick
+import QtTest
+import Quickshell
+import qs.Commons as Commons
+import "plugin" as Plugin
+
+ShellRoot {
+  id: host
+  Plugin.Reel {
+    id: service
+    Component.onCompleted: opened = true
+  }
+  readonly property var gallery: service.gallery
+  TestEvent { id: keys }
+  property color original
+  property int step: -1
+  function capture(name) {
+    gallery.grabToImage(result => {
+      if (!result.saveToFile(Quickshell.env("CAPTURE")+"/"+name+".png")) throw Error("capture")
+      host.step++
+      timer.restart()
+    })
+  }
+  Timer {
+    id: timer
+    running: true
+    interval: 450
+    onTriggered: {
+      if (service.error) throw Error(service.error)
+      if (host.step < 13 && (service.rows.length !== 12 || service.jobs.some(j => j.key && !j.result))) { restart(); return }
+      if (service.jobs.some(j => j.result?.failed)) throw Error("media")
+      switch (host.step) {
+      case -1:
+        gallery.forceActiveFocus()
+        const delivered = keys.keyClick(Qt.Key_Right,0,0)
+        if (gallery.selected.title !== "Blue Hour") throw Error("arrow navigation "+JSON.stringify([gallery.selected.title,
+          gallery.activeFocus,gallery.Window.active,delivered,gallery.results.indexOf(gallery.selected)]))
+        keys.keyClick(Qt.Key_Left,0,0)
+        if (gallery.selected.title !== "Afterglow") throw Error("selection")
+        break
+      case 0:
+        gallery.star()
+        gallery.enqueue()
+        gallery.apply()
+        gallery.select(1)
+        gallery.preview = true
+        break
+      case 1:
+        if (!gallery.config.current || !service.prefs.stars.length) throw Error("apply")
+        gallery.enqueue()
+        gallery.star()
+        break
+      case 2: host.capture("gallery"); return
+      case 3: gallery.advanced = true; break
+      case 4: host.capture("controls"); return
+      case 5:
+        service.advance(gallery.target)
+        if (gallery.config.current !== gallery.uid) throw Error("rotation")
+        gallery.monitor = gallery.names.find(n => n !== gallery.target)
+        if (gallery.config.current) throw Error("monitor")
+        gallery.width = 520
+        gallery.detail = false
+        break
+      case 6: host.capture("compact"); return
+      case 7: gallery.settings = true; break
+      case 8: host.capture("settings"); return
+      case 9:
+        gallery.settings = false
+        gallery.detail = true
+        gallery.adjust("zoom",125)
+        gallery.adjust("brightness",10)
+        break
+      case 10:
+        gallery.apply()
+        break
+      case 11:
+        if (service.layers.filter(l => l.prepared).length !== 2) throw Error("dual outputs "+JSON.stringify(
+          [gallery.target,gallery.uid,service.prefs.outputs,service.layers.map(l=>[l.connector,l.prepared,l.failed])]))
+        if (service.prefs.styles[gallery.uid].zoom !== 125) throw Error("style")
+        gallery.detail = false
+        gallery.forceActiveFocus()
+        keys.keyClick(Qt.Key_F,Qt.ControlModifier,0)
+        keys.keyClick(Qt.Key_X,0,0)
+        if (gallery.results.length !== 0) throw Error("empty search")
+        host.original = gallery.color
+        Commons.Color.loadColors('background = "#246824"')
+        Commons.Color.loadShell("")
+        break
+      case 12:
+        if (gallery.color === host.original) throw Error("live palette")
+        service.save({steam:true})
+        service.opened = false
+        break
+      case 13:
+        service.opened = true
+        break
+      case 14:
+        if (service.loading) { restart(); return }
+        gallery.filter = "steam"
+        if (gallery.workshopHint !== "steamMissing" || gallery.results.length) throw Error("Workshop refresh")
+        service.restore()
+        break
+      case 15:
+        if (service.applied) throw Error("restore")
+        service.opened = false
+        break
+      case 16:
+        if (service.gallery || service.jobs.length || service.rows.length) throw Error("gallery cleanup")
+        console.log("Reel passed")
+        Qt.quit()
+        return
+      }
+      host.step++
+      restart()
+    }
+  }
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper Reel
+Comment=Browse wallpapers and manage desktop playlists
+Comment[cs]=Procházejte tapety a spravujte seznamy tapet
+Exec=omarchy-shell foxems.wallpaper-reel open
+TryExec=omarchy-shell
+Icon=foxems.wallpaper-reel
+Categories=Settings;DesktopSettings;
+Keywords=wallpaper;background;video;workshop;
+Terminal=false

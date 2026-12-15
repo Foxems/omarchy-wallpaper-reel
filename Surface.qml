@@ -1,0 +1,85 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Effects
+import QtMultimedia
+
+Item {
+  id: frame
+  required property var manager
+  required property var row
+  required property var options
+  property bool paused: false
+  readonly property bool movie: row?.kind === "motion"
+  readonly property var result: request.result
+  readonly property bool failed: !!result?.failed || !!content.item?.failed
+  readonly property bool ready: !!result?.url && !!content.item?.ready
+  readonly property bool panX: Math.abs(content.width-width) > 1
+  readonly property bool panY: Math.abs(content.height-height) > 1
+  clip: true
+  // Bound the effect texture to the display, not a zoomed panorama.
+  layer.enabled: options.brightness !== 0 || options.saturation !== 0
+  layer.effect: MultiEffect {
+    brightness: frame.options.brightness/100
+    saturation: frame.options.saturation/100
+  }
+  Job {
+    id: request
+    manager: frame.manager
+    row: frame.row
+    rate: frame.movie ? Math.floor(frame.options.fps * 100 / frame.options.speed) : 0
+  }
+  Rectangle { anchors.fill: parent; color: "black"; visible: frame.ready }
+  Loader {
+    id: content
+    active: !!frame.result?.url
+    // Switch component only with the matching decoded media, never with a
+    // new selection while the previous request is still being retired.
+    sourceComponent: !active ? null : String(frame.result.url).endsWith(".mp4") ? moving : still
+    readonly property real ratio: frame.result?.width / frame.result?.height || 1
+    readonly property real base: frame.options.fit === "cover" ? Math.max(frame.width,frame.height*ratio)
+        : frame.options.fit === "fit" ? Math.min(frame.width,frame.height*ratio) : frame.width
+    width: base*frame.options.zoom/100
+    height: frame.options.fit === "stretch" ? frame.height*frame.options.zoom/100 : width/ratio
+    x: (frame.width-width)*frame.options.x/100
+    y: (frame.height-height)*frame.options.y/100
+  }
+  Component {
+    id: still
+    Image {
+      source: frame.result?.url || ""
+      asynchronous: true
+      cache: false
+      sourceSize.width: Math.min(frame.result?.width || 1,Math.ceil(width*Screen.devicePixelRatio))
+      readonly property bool ready: status === Image.Ready
+      readonly property bool failed: status === Image.Error
+    }
+  }
+  Component {
+    id: moving
+    VideoOutput {
+      id: output
+      fillMode: VideoOutput.Stretch
+      readonly property bool ready: player.hasVideo && !failed
+      readonly property bool failed: player.error !== MediaPlayer.NoError
+      MediaPlayer {
+        id: player
+        source: frame.result?.url?.endsWith(".mp4") ? frame.result.url : ""
+        videoOutput: output
+        loops: MediaPlayer.Infinite
+        playbackRate: frame.options.speed/100
+        audioOutput: AudioOutput {
+          muted: frame.options.muted || frame.paused
+          volume: frame.options.volume/100
+        }
+        onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia) {
+          if (frame.paused) pause()
+          else play()
+        }
+      }
+      Connections {
+        target: frame
+        function onPausedChanged() { if (frame.paused) player.pause(); else player.play() }
+      }
+    }
+  }
+}

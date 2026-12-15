@@ -1,0 +1,49 @@
+# Playback and measurements
+
+Measured December 15, 2026. These are local observations, not a hardware budget or a prediction for another desktop.
+
+## Closed gallery
+
+Ryzen 7 7800X3D, Radeon RX 9070 XT, Mesa 26.3.1, Linux 7.3.6, Omarchy 4.6.1, Quickshell 0.3.2.r7, Qt 6.12.1, FFmpeg 9.1. The harness creates two private headless Sway outputs (1,600 × 900 at 1× and 1,920 × 1,080 at 1.25×). It starts a second test shell with a saved assignment and no gallery. One output loops a prepared 1,280 × 720, 30 FPS H.264 clip with no audio. The other is unassigned.
+
+| Stage, GLES2 renderer | CPU, one core = 100% | End RSS |
+| --- | ---: | ---: |
+| Clip playing | 1.6% | 225.8 MiB |
+| Lock signal asserted, paused | 0.0% | 225.9 MiB |
+| Still after unlock and playlist advance | 0.0% | 207.9 MiB |
+| Reel layers released, native mode | 0.0% | 177.7 MiB |
+
+Each row is one five-second sample of `/proc` user + system ticks for the dedicated Quickshell **and its children**, not just the plugin. The harness takes two compositor captures 500 ms apart to check that the playing frames differ and the paused frames match. The lock signal comes from a test handler with the stock shell IPC contract, not a real login lock. RSS includes the entire Qt runtime, shared mappings counted per process and retained allocations; these figures are not unique memory, VRAM or a clean baseline. A displayed 0.0% means no measurable ticks in this interval, not zero energy. Compositor CPU, GPU utilization, power and cold encoding are not included.
+
+**Renderer matters.** An earlier Pixman headless run reached 108.1% CPU and 305.9 MiB while playing, then 0.0% CPU paused. Qt reported an EGL image import failure and disabled hardware acceleration on that path. Using a GLES2 headless compositor with a render node eliminated that Qt warning and gave 1.6–2.0% CPU across the measured runs. Changing compositor rendering and buffer import together does not isolate the cost of decoding. The headless backend still logged a DRM FD diagnostic; the captures verified output, not zero-copy transfer or hardware decoder selection. The isolated session has no PipeWire service or Hyprland IPC.
+
+`tests/library_test.py` measured **113 ms** to enumerate 5,000 differently named hard links to one WebM on temporary storage, without generating thumbnails. A warm `prepare` call returning the cached poster took **0.31 ms**. These measure the Python functions, not UI latency, cold disks, 5,000 independent decodes or Steam metadata parsing.
+
+## Why this renderer
+
+Omarchy's stock background service and [OWE](https://github.com/omacom/owe) coordinate a single native selection, lock poster and transitions. Changing that link cannot express independent display queues. [Hyprpaper](https://github.com/hyprwm/hyprpaper) is useful for stills, [mpvpaper](https://github.com/GhostNaN/mpvpaper) can host video, and [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) targets more complex projects with additional runtime and asset requirements. None is bundled. Using the existing Qt scene graph and layer shell keeps scaling, preview and playback on the same code path without taking ownership of the native renderer.
+
+- One input-transparent bottom layer per assigned output, with no continuous animation clock for stills. Quickshell removes disconnected screen instances. Lock, reported DPMS-off, fullscreen on the corresponding active workspace and optional UPower battery state pause playback and rotation. These are event-driven, not pixel-level occlusion detection. An ordinary opaque tiled window is not treated as fullscreen.
+- No separate startup unit. The gallery is unloaded on close. When a wallpaper is assigned the Python helper stays asleep in `select` between inotify events and requests. With the gallery closed and no active assignments, the helper exits. A single repeating timer per rotating output runs only when needed.
+- The grid virtualizes delegates and requests 480-pixel stills. The worker debounces filesystem events for 350 ms and runs at most one poster and one playback preparation concurrently. Obsolete playback preparation can be canceled. The cache key includes source location, inode, size, nanosecond modification time and preparation variant.
+- Bubblewrap isolates FFmpeg input. Cold conversion is deliberately CPU-based, with limited threads, no graphics device passed through, a 12-second probe/still timeout, 180-second movie timeout, 1 GiB output limit and 3 GiB address-space limit per process. Large or complex clips can fail even below ten minutes. The media cache is trimmed toward 2 GiB at worker startup and after a new clip. Thumbnails and temporary output can exceed that target between trims.
+- Qt Multimedia can use hardware decoding when available. The FPS control limits the prepared stream, accounting for playback speed, not the compositor refresh rate. Changing the cap can require another encode. A paused clip retains its decoder and frame to resume quickly. Multiple outputs playing the same clip still have separate players; mute where appropriate.
+
+## Reproduce
+
+From the repository root with the dependencies listed in the README:
+
+```sh
+python -B tests/library_test.py
+BENCH=1 python -B tests/smoke.py
+# Pick the render node corresponding to your own GPU:
+WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 RENDERER=gles2 BENCH=1 python -B tests/smoke.py
+```
+
+The smoke test starts a private compositor and keyboard, renders the real overlay, drives navigation and search, applies media to both outputs, exercises favorites, rotation, zoom, brightness, a palette change, restore and teardown. Set `CAPTURE` to an existing directory to retain PNG captures, or `THEME` to an Omarchy theme directory to change the initial palette. Tests generate original fixtures; they never need a Steam account.
+
+`tests/install.py` uses the installed Omarchy add/update/remove scripts against a temporary git origin and home, **stubbing only shell IPC**. Library tests cover native, Flatpak and additional Steam library layouts, events, malformed and markup-shaped data, invalid and linked media, real image/GIF/WebM conversion, audio detection and an FPS cap.
+
+## Remaining release checks
+
+Test the actual enabled plugin and Switchboard handoff on a disposable Omarchy desktop before tagging. Verify a real reboot, Hyprland fullscreen events and physical output hotplug/DPMS, locking and battery transitions, audible playback, native OWE video coexistence, and real authorized Steam downloads/removals. The private compositor and local fixtures do not establish those results. Compare integrated GPU/VRAM and battery behavior on target hardware; a working Qt video backend on this machine does not guarantee the same acceleration elsewhere.

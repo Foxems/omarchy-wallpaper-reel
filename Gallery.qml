@@ -1,0 +1,545 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import qs.Commons
+import qs.Commons as Commons
+import "Model.js" as Model
+
+Rectangle {
+  id: gallery
+  required property var manager
+  property string initialScreen: ""
+  readonly property var tr: manager.strings
+  readonly property var ink: Commons.Color.menu
+  readonly property int gap: Style.space(12)
+  readonly property bool narrow: width < Style.space(800)
+  property bool detail: false
+  property bool settings: false
+  property string filter: "all"
+  property bool newest: false
+  property string chosen: ""
+  property string monitor: ""
+  property var names: manager.displays.map(s => s.name)
+  readonly property string target: names.includes(monitor) ? monitor : names.includes(initialScreen) ? initialScreen : names[0] || ""
+  readonly property var config: manager.output(target)
+  readonly property var results: {
+    const q = search.text.trim().toLowerCase()
+    const stars = manager.prefs.stars
+    const rows = filter === "queue" ? config.queue.map(k => manager.index[k]).filter(Boolean) : manager.rows
+    const matches = rows.filter(r => (filter === "all" || filter === "queue" || filter === r.kind
+        || filter === r.origin || (filter === "stars" && stars.includes(r.uid)))
+        && (r.title+" "+r.ext).toLowerCase().includes(q))
+    return filter === "queue" ? matches : matches.sort((a,b) =>
+        (newest ? b.modified-a.modified : 0) || a.title.localeCompare(b.title))
+  }
+  readonly property string workshopHint: manager.prefs.steam && !manager.loading && !manager.error
+      ? manager.workshopStatus : ""
+  readonly property var selected: results.find(r => r.uid === chosen) || results.find(r => r.uid === config.current) || results[0] || null
+  readonly property string uid: selected?.uid || ""
+  readonly property bool favorite: manager.prefs.stars.includes(uid)
+  readonly property bool queued: config.queue.includes(uid)
+  readonly property var active: manager.index[config.current]
+  readonly property var desktop: manager.layers.find(l => l.connector === target)
+  property var draft: Model.defaults
+  property bool preview: false
+  property bool advanced: false
+  onUidChanged: {
+    draft = manager.prefs.styles[uid] || Model.defaults
+    preview = false
+    advanced = false
+  }
+  onTargetChanged: chosen = ""
+  function adjust(key,value) {
+    const next = Object.assign({}, draft)
+    next[key] = value
+    draft = next
+  }
+  function star() { if (uid) manager.save({stars:Model.toggle(manager.prefs.stars,uid)}) }
+  function enqueue() {
+    if (!uid || selected.kind === "unsupported") return
+    const queue = Model.toggle(config.queue,uid)
+    manager.setOutput(target,{queue, minutes:queue.length > 1 ? config.minutes : 0})
+  }
+  function select(i) {
+    if (i < 0 || i >= results.length) return
+    chosen = results[i].uid
+    grid.positionViewAtIndex(i,GridView.Contain)
+  }
+  function apply() { if (commit.enabled && commit.visible) manager.apply(target,uid,draft) }
+  function back() {
+    if (settings) settings = false
+    else if (detail && narrow) detail = false
+    else if (search.text) search.clear()
+    else manager.opened = false
+  }
+  focus: true
+  color: ink.background
+  border.width: Style.space(2)
+  border.color: ink.border
+  radius: Style.cornerRadius
+  Component.onCompleted: forceActiveFocus()
+  MouseArea { anchors.fill: parent }
+  Keys.onPressed: event => {
+    const key = event.key
+    const i = results.indexOf(selected)
+    if (key === Qt.Key_Escape) back()
+    else if (key === Qt.Key_F && event.modifiers & Qt.ControlModifier) {
+      detail = false; settings = false; search.forceActiveFocus()
+    } else if (key === Qt.Key_F1) settings = !settings
+    else if (settings) return
+    else if (key === Qt.Key_Down) select(i+grid.columns)
+    else if (key === Qt.Key_Up) select(i-grid.columns)
+    else if (search.activeFocus) return
+    else if (key === Qt.Key_Left) select(i-1)
+    else if (key === Qt.Key_Right) select(i+1)
+    else if (key === Qt.Key_F) star()
+    else if (key === Qt.Key_P) enqueue()
+    else if (key === Qt.Key_Space && selected?.kind === "motion") preview = !preview
+    else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      if (narrow && !detail) detail = true
+      else apply()
+    } else return
+    event.accepted = true
+  }
+  component Line: Rectangle {
+    Layout.fillWidth: true
+    implicitHeight: 1
+    color: Util.alpha(gallery.ink.text,0.15)
+  }
+  component Caption: Label {
+    font.pixelSize: Style.font.body
+    color: Util.alpha(gallery.ink.text,0.7)
+  }
+  ColumnLayout {
+    anchors.fill: parent
+    anchors.margins: gallery.gap*1.6
+    spacing: gallery.gap
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: gallery.gap/2
+      Label {
+        text: "󰋩  Wallpaper Reel"
+        font.bold: true
+        font.pixelSize: Style.font.heading
+        Layout.fillWidth: true
+      }
+      Action {
+        visible: gallery.narrow && gallery.detail && !gallery.settings
+        label: gallery.tr.t("back")
+        onTriggered: gallery.detail = false
+      }
+      Action {
+        visible: !gallery.narrow
+        glyph: "󰝰"
+        label: gallery.tr.t("folder")
+        filled: true
+        onTriggered: gallery.manager.send({folder:true})
+      }
+      Action {
+        visible: !gallery.narrow
+        glyph: "󰏌"
+        label: gallery.tr.t("browse")
+        filled: true
+        onTriggered: gallery.workshop()
+      }
+      Action {
+        label: ""
+        Accessible.name: gallery.tr.t("settings")
+        selected: gallery.settings
+        onTriggered: gallery.settings = !gallery.settings
+      }
+      Action {
+        label: ""
+        Accessible.name: gallery.tr.t("close")
+        onTriggered: gallery.manager.opened = false
+      }
+    }
+    RowLayout {
+      visible: !!gallery.manager.error
+      Label { Layout.fillWidth: true; text: gallery.tr.t(gallery.manager.error); wrapMode: Text.Wrap }
+      Action { label: gallery.tr.t("retry"); onTriggered: gallery.manager.retry() }
+    }
+    Line {}
+    RowLayout {
+      visible: !gallery.settings
+      Layout.fillHeight: true
+      Layout.fillWidth: true
+      spacing: gallery.gap*1.5
+      ColumnLayout {
+        visible: !gallery.narrow || !gallery.detail
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: gallery.gap
+        RowLayout {
+          Rectangle {
+            color: Util.alpha(gallery.ink.text,0.06)
+            Layout.fillWidth: true
+            implicitHeight: Style.space(36)
+            radius: Style.cornerRadius
+            border.width: search.activeFocus ? 1 : 0
+            border.color: gallery.ink.border
+            Label {
+              x: gallery.gap; anchors.verticalCenter: parent.verticalCenter
+              text: ""
+            }
+            TextInput {
+              id: search
+              anchors.verticalCenter: parent.verticalCenter
+              x: gallery.gap*3
+              width: parent.width-x-gallery.gap
+              font.family: Style.font.menuFamily
+              font.pixelSize: Style.font.subtitle
+              color: gallery.ink.text
+              selectionColor: gallery.ink.selectedBackground
+              clip: true
+              maximumLength: 120
+              onAccepted: gallery.forceActiveFocus()
+              Caption { visible: !search.text; text: gallery.tr.t("search"); width: parent.width }
+            }
+          }
+          Action {
+            visible: gallery.filter !== "queue"
+            label: gallery.tr.t(gallery.newest ? "recent" : "name")
+            glyph: "󰒺"
+            onTriggered: gallery.newest = !gallery.newest
+          }
+        }
+        Flow {
+          Layout.fillWidth: true
+          spacing: Style.space(2)
+          Repeater {
+            model: ["all","motion","still","stars","queue"].concat(gallery.manager.prefs.steam ? ["steam"] : [])
+            Action {
+              required property string modelData
+              selected: gallery.filter === modelData
+              label: gallery.tr.t(modelData)
+              onTriggered: { gallery.filter = modelData; gallery.forceActiveFocus() }
+            }
+          }
+        }
+        GridView {
+          id: grid
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          readonly property int columns: Math.max(1,Math.floor(width/Style.space(206)))
+          cellWidth: Math.floor(width/columns)
+          cellHeight: Math.round((cellWidth-gallery.gap)*9/16)+Style.space(45)
+          model: gallery.results
+          cacheBuffer: cellHeight
+          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+          onModelChanged: Qt.callLater(() => positionViewAtIndex(Math.max(0,gallery.results.indexOf(gallery.selected)),GridView.Contain))
+          delegate: Item {
+            id: tile
+            required property var modelData
+            required property int index
+            width: grid.cellWidth-gallery.gap
+            height: grid.cellHeight-gallery.gap
+            readonly property bool current: gallery.config.current === modelData.uid && !!gallery.desktop?.prepared
+            readonly property bool marked: gallery.uid === modelData.uid
+            Job { id: thumb; manager: gallery.manager; row: tile.modelData; mode: "thumb" }
+            Rectangle {
+              anchors.fill: parent
+              color: tile.marked ? gallery.ink.selectedBackground : Util.alpha(gallery.ink.text,hit.containsMouse ? 0.12 : 0.04)
+              Behavior on color { ColorAnimation { duration: Style.duration(110) } }
+              Rectangle {
+                id: poster
+                width: parent.width
+                height: parent.height-Style.space(32)
+                color: Util.alpha(gallery.ink.text,0.06)
+                clip: true
+                Image {
+                  anchors.fill: parent
+                  asynchronous: true
+                  source: thumb.result?.url || ""
+                  fillMode: Image.PreserveAspectCrop
+                }
+                Caption {
+                  anchors.centerIn: parent
+                  visible: !thumb.result?.url
+                  text: !thumb.result ? "..." : gallery.tr.t("noPreview")
+                }
+                Rectangle {
+                  x: Style.space(7); y: x
+                  width: badge.implicitWidth+Style.space(14)
+                  height: Style.space(23)
+                  visible: tile.current || tile.modelData.kind !== "still"
+                  color: "#d4181617"
+                  Label {
+                    id: badge
+                    anchors.centerIn: parent
+                    font.pixelSize: Style.font.body
+                    color: "white"
+                    text: tile.current ? "  "+gallery.tr.t("active") : tile.modelData.kind === "motion"
+                        ? "  "+tile.modelData.ext : gallery.tr.t("unsupported")
+                  }
+                }
+              }
+              RowLayout {
+                anchors { left: parent.left; right: parent.right; top: poster.bottom; bottom: parent.bottom; margins: Style.space(7) }
+                Label { Layout.fillWidth: true; text: tile.modelData.title; font.bold: tile.marked }
+                Label { visible: gallery.manager.prefs.stars.includes(tile.modelData.uid); text: ""; color: Commons.Color.accent }
+              }
+              Rectangle {
+                anchors.fill: parent
+                color: "transparent"
+                border.color: tile.marked ? gallery.ink.border : Util.alpha(gallery.ink.text,0.55)
+                border.width: tile.marked ? 2 : hit.containsMouse ? 1 : 0
+              }
+              MouseArea {
+                id: hit
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { gallery.select(tile.index); gallery.detail = true; gallery.forceActiveFocus() }
+              }
+            }
+          }
+          Label {
+            visible: !grid.count
+            width: parent.width*0.85
+            anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: gallery.tr.t(gallery.manager.loading ? "loading" : gallery.filter === "queue" ? "emptyQueue" :
+                  gallery.filter === "steam" && gallery.workshopHint ? gallery.workshopHint :
+                  gallery.manager.rows.length ? "noMatches" : "empty")
+          }
+        }
+      }
+      Rectangle {
+        visible: !gallery.narrow
+        Layout.fillHeight: true
+        implicitWidth: 1
+        color: Util.alpha(gallery.ink.text,0.15)
+      }
+      ColumnLayout {
+        visible: !gallery.narrow || gallery.detail
+        Layout.preferredWidth: Style.space(334)
+        Layout.fillWidth: gallery.narrow
+        Layout.fillHeight: true
+        spacing: gallery.gap
+        RowLayout {
+          Label { text: gallery.tr.t("display"); Layout.fillWidth: true; font.bold: true }
+          Action {
+            label: gallery.target + (gallery.names.length>1 ? "  󰁔" : "")
+            enabled: gallery.names.length>1
+            filled: true
+            onTriggered: gallery.monitor = gallery.names[(gallery.names.indexOf(gallery.target)+1)%gallery.names.length]
+          }
+        }
+        Flickable {
+          id: scroll
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          contentHeight: inspector.implicitHeight
+          boundsBehavior: Flickable.StopAtBounds
+          Controls.ScrollBar.vertical: Controls.ScrollBar {}
+          ColumnLayout {
+            id: inspector
+            width: scroll.width-Style.space(8)
+            spacing: gallery.gap
+            Rectangle {
+              visible: !!gallery.uid
+              color: Util.alpha(gallery.ink.text,0.05)
+              Layout.fillWidth: true
+              readonly property var display: gallery.manager.displays.find(s => s.name === gallery.target)
+              readonly property real aspect: display ? display.width/display.height : 16/9
+              implicitHeight: Math.min(width/aspect, Style.space(270))
+              Surface {
+                id: view
+                anchors.centerIn: parent
+                height: parent.height
+                width: Math.min(parent.width,height*parent.aspect)
+                manager: gallery.manager
+                row: gallery.selected
+                options: gallery.draft
+                paused: !gallery.preview || gallery.settings || (gallery.narrow && !gallery.detail)
+              }
+              Caption {
+                anchors.centerIn: parent
+                visible: !view.ready
+                width: parent.width-gallery.gap*2
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                text: gallery.tr.t(gallery.selected?.kind === "unsupported" ? "blocked" : view.failed ? "broken" : "preparing")
+              }
+              Action {
+                visible: view.movie && !view.failed && !!view.result
+                anchors.centerIn: parent
+                label: gallery.preview ? "" : ""
+                Accessible.name: gallery.tr.t("preview")
+                opacity: gallery.preview && !previewHover.hovered ? 0 : 1
+                color: gallery.ink.background
+                HoverHandler { id: previewHover }
+                onTriggered: gallery.preview = !gallery.preview
+              }
+            }
+            RowLayout {
+              visible: !!gallery.uid
+              ColumnLayout {
+                Layout.fillWidth: true
+                Label { Layout.fillWidth: true; text: gallery.selected?.title || ""; font.bold: true; font.pixelSize: Style.font.title }
+                Caption {
+                  Layout.fillWidth: true
+                  text: (gallery.selected ? gallery.tr.t(gallery.selected.origin) : "") + (view.result?.width
+                    ? "  /  "+gallery.selected.ext+"  /  "+view.result.width+" × "+view.result.height : "")
+                }
+              }
+              Action { label: gallery.favorite ? "" : ""; Accessible.name: gallery.tr.t("stars"); onTriggered: gallery.star() }
+            }
+            RowLayout {
+              visible: view.ready
+              Repeater {
+                model: ["cover","fit","stretch"]
+                Action {
+                  required property string modelData
+                  Layout.fillWidth: true
+                  label: gallery.tr.t(modelData)
+                  selected: gallery.draft.fit === modelData
+                  onTriggered: gallery.adjust("fit",modelData)
+                }
+              }
+            }
+            RowLayout {
+              visible: view.ready
+              Action {
+                Layout.fillWidth: true
+                label: gallery.tr.t("adjust")
+                glyph: "󰒓"
+                selected: gallery.advanced
+                onTriggered: gallery.advanced = !gallery.advanced
+              }
+              Action {
+                Layout.fillWidth: true
+                label: gallery.tr.t(gallery.queued ? "remove" : "add")
+                filled: true
+                onTriggered: gallery.enqueue()
+              }
+            }
+            Loader {
+              Layout.fillWidth: true
+              active: gallery.advanced && view.ready
+              sourceComponent: Adjustments {
+                host: gallery
+                audio: !!view.result?.audio
+                motion: view.movie
+                canPanX: view.panX
+                canPanY: view.panY
+              }
+            }
+            Line {}
+            RowLayout {
+              Label { Layout.fillWidth: true; text: gallery.tr.t("queue")+"  "+gallery.config.queue.length; font.bold: true }
+              Action {
+                visible: gallery.config.queue.length>0
+                label: gallery.tr.t("next")
+                onTriggered: gallery.manager.advance(gallery.target)
+              }
+              Action {
+                visible: gallery.config.queue.length>1
+                filled: true
+                label: gallery.config.minutes ? gallery.tr.t("minutes").arg(gallery.config.minutes) : gallery.tr.t("manual")
+                onTriggered: {
+                  const steps = [0,1,5,15,30,60]
+                  gallery.manager.setOutput(gallery.target,{minutes:steps[(steps.indexOf(gallery.config.minutes)+1)%steps.length]})
+                }
+              }
+            }
+            Caption {
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              visible: gallery.config.queue.length < 2
+              text: gallery.tr.t("emptyQueue")
+            }
+            Action {
+              visible: gallery.config.queue.some(k => !gallery.manager.index[k])
+              label: gallery.tr.t("clean")
+              onTriggered: gallery.manager.setOutput(gallery.target,{queue:gallery.config.queue.filter(k => !!gallery.manager.index[k]), minutes:0})
+            }
+          }
+        }
+        Caption {
+          Layout.fillWidth: true
+          text: !gallery.config.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
+              : gallery.desktop?.failed ? gallery.tr.t("broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
+              : gallery.tr.t("active")+": "+gallery.active.title
+        }
+        RowLayout {
+          Action {
+            enabled: !!gallery.config.current || !!gallery.config.minutes
+            label: gallery.tr.t("restore")
+            onTriggered: gallery.manager.setOutput(gallery.target,{current:"",minutes:0})
+          }
+          Action {
+            id: commit
+            Layout.fillWidth: true
+            selected: true
+            label: gallery.tr.t("apply")
+            enabled: view.ready && !!gallery.target && gallery.manager.ready
+            onTriggered: gallery.apply()
+          }
+        }
+      }
+    }
+    Flickable {
+      visible: gallery.settings
+      Layout.fillHeight: true
+      Layout.fillWidth: true
+      contentHeight: prefs.implicitHeight
+      clip: true
+      ColumnLayout {
+        id: prefs
+        width: Math.min(parent.width,Style.space(660))
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: gallery.gap
+        Label { text: gallery.tr.t("settings"); font.bold: true; font.pixelSize: Style.font.heading }
+        Action {
+          selected: gallery.manager.prefs.saver
+          label: (selected ? "  " : "")+gallery.tr.t("saver")
+          onTriggered: gallery.manager.save({saver:!gallery.manager.prefs.saver})
+        }
+        Action {
+          label: gallery.tr.t("restoreAll")
+          enabled: gallery.manager.applied
+          filled: true
+          onTriggered: gallery.manager.restore()
+        }
+        Line {}
+        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("rights") }
+        Action {
+          selected: gallery.manager.prefs.steam
+          label: (selected ? "  " : "")+gallery.tr.t("discover")
+          onTriggered: {
+            gallery.filter = "all"
+            gallery.manager.save({steam:!gallery.manager.prefs.steam})
+            gallery.manager.refresh()
+          }
+        }
+        Label {
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+          visible: !!gallery.workshopHint
+          text: visible ? gallery.tr.t(gallery.workshopHint) : ""
+        }
+        Action {
+          visible: gallery.manager.prefs.steam
+          enabled: !gallery.manager.loading
+          label: gallery.tr.t("rescan")
+          onTriggered: gallery.manager.refresh()
+        }
+        Action { visible: gallery.narrow; label: gallery.tr.t("browse"); onTriggered: gallery.workshop() }
+        Action { visible: gallery.narrow; label: gallery.tr.t("folder"); onTriggered: gallery.manager.send({folder:true}) }
+        Line {}
+        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("keys"); lineHeight: 1.6 }
+        Action { label: gallery.tr.t("back"); filled: true; onTriggered: gallery.settings = false }
+      }
+    }
+  }
+  function workshop() {
+    if (Qt.openUrlExternally("https://steamcommunity.com/app/431960/workshop/")) manager.opened = false
+  }
+}

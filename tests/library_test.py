@@ -1,0 +1,121 @@
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import library as lib
+
+
+class Library(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = lib.HOME = Path(temp.name)
+        lib.THEME = self.home/"theme"
+        lib.LOCAL = self.home/"Pictures/Wallpapers"
+        lib.LOCAL.mkdir(parents=True)
+        lib.CACHE = self.home/"cache"
+        lib.CACHE.mkdir()
+        self.clip = lib.LOCAL/"a #%.webm"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc2=duration=1:size=320x180:rate=60", "-f", "lavfi", "-i",
+                        "sine=duration=1", self.clip], check=True)
+
+    def test_steam(self):
+        flat = self.home/".var/app/com.valvesoftware.Steam/.local/share/Steam"
+        external = self.home/"Steam drive"
+        for root in (flat, external, self.home/".local/share/Steam"):
+            folder = root/"steamapps/workshop/content/431960/123"
+            folder.mkdir(parents=True)
+            os.link(self.clip,folder/"video.webm")
+            (folder/"project.json").write_text(json.dumps(dict(type="video", file="video.webm",
+                                               title='<img src="https://example.invalid/">'+"A"*300)))
+        (flat/"steamapps/libraryfolders.vdf").write_text(f'"1" {{\n "path" "{external}"\n}}')
+        self.assertEqual(len(lib.scan(False)),1)
+        items = [r for r in lib.scan(True).values() if r["origin"]=="steam"]
+        self.assertEqual(len(items),3)
+        self.assertTrue(all(r["kind"]=="motion" and len(r["title"])<=120 for r in items))
+        for path in Path(lib.__file__).parent.glob("*.qml"):
+            if path.name == "Label.qml":
+                self.assertIn("textFormat: Text.PlainText",path.read_text())
+            else:
+                self.assertNotRegex(path.read_text(),r"\bText\s*\{")
+        (folder/"link.mp4").symlink_to(self.clip)
+        for kind, name in [("scene","video.webm"),("application","video.webm"),
+                           ("web","video.webm"),("video","link.mp4"),("video","../video.webm"),
+                           ("video",str(self.clip)),("video","file:///etc/passwd")]:
+            (folder/"project.json").write_text(json.dumps(dict(type=kind,file=name,preview=name)))
+            self.assertIsNone(lib.project(folder)[1])
+        (folder/"project.json").write_bytes(b"{"*3000)
+        self.assertIsNone(lib.project(folder)[1])
+
+    def test_prepare(self):
+        row = next(iter(lib.scan(False).values()))
+        self.assertTrue(lib.prepare(row,"play",15)["audio"])
+        output = next(lib.CACHE.glob("*.mp4"))
+        fps = subprocess.check_output(["ffprobe","-v","error","-select_streams","v",
+            "-show_entries","stream=avg_frame_rate","-of","csv=p=0",output])
+        self.assertEqual(fps.strip(),b"15/1")
+        lib.prepare(row,"thumb")
+        warm = time.perf_counter()
+        lib.prepare(row,"thumb")
+        print("warm thumbnail ms",round((time.perf_counter()-warm)*1000,2))
+        self.clip.write_bytes(b"invalid")
+        changed = next(iter(lib.scan(False).values()))
+        self.assertNotEqual(changed["rev"],row["rev"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            lib.prepare(changed,"play")
+
+    def test_events(self):
+        env = dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(lib.CACHE))
+        p = subprocess.Popen([sys.executable,"-I",lib.__file__], env=env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        def count(status=""):
+            self.assertTrue(select.select([p.stdout],[],[],4)[0])
+            reply = json.loads(p.stdout.readline())
+            self.assertEqual(reply["workshop"], status)
+            return len(reply["rows"])
+        with p:
+            p.stdin.write(b'{"scan":true}\n')
+            p.stdin.flush()
+            self.assertEqual(count("steamMissing"),1)
+            apps = self.home/".local/share/Steam/steamapps"
+            apps.mkdir(parents=True)
+            self.assertEqual(count("engineMissing"),1)
+            (apps/"appmanifest_431960.acf").touch()
+            self.assertEqual(count("workshopEmpty"),1)
+            folder = apps/"workshop/content/431960/5"
+            folder.mkdir(parents=True)
+            metadata = folder/"project.json"
+            metadata.write_text("{}")
+            self.assertEqual(count(),2)
+            metadata.write_text('{"title":"Updated"}')
+            self.assertEqual(count(),2)
+            folder.rename(folder.with_name("disabled"))
+            self.assertEqual(count("workshopEmpty"),1)
+
+    def test_animation_and_stills(self):
+        for ext in ("gif","webp","png","jpg"):
+            path = lib.LOCAL/("example."+ext)
+            subprocess.run(["ffmpeg","-v","error","-i",self.clip,"-frames:v",
+                            "5" if ext=="gif" else "1",path],check=True)
+            row = lib.scan(False)[lib.key(path)]
+            self.assertTrue(lib.prepare(row,"play")["url"].endswith("mp4" if ext=="gif" else "jpg"))
+
+    def test_large(self):
+        for i in range(4999):
+            os.link(self.clip,lib.LOCAL/f"{i}.mp4")
+        start = time.perf_counter()
+        self.assertEqual(len(lib.scan(False)),5000)
+        print("5000 files scan ms",round((time.perf_counter()-start)*1000))
+        self.assertFalse(list(lib.CACHE.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()
