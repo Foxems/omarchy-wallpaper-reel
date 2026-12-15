@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import library as lib
@@ -54,6 +55,42 @@ class Library(unittest.TestCase):
             self.assertIsNone(lib.project(folder)[1])
         (folder/"project.json").write_bytes(b"{"*3000)
         self.assertIsNone(lib.project(folder)[1])
+
+    def test_scene_backend(self):
+        apps = self.home/".local/share/Steam/steamapps"
+        folder = apps/"workshop/content/431960/123"
+        folder.mkdir(parents=True)
+        doc = {"type":"Scene","general":{"properties":{
+            "bloom":{"type":"bool","value":False},
+            "speed":{"type":"slider","value":1,"min":0,"max":2},
+            "--bad":{"type":"bool","value":True},
+            "html":{"type":"textinput","value":"<img src=x>"}}}}
+        meta = folder/"project.json"
+        meta.write_text(json.dumps(doc))
+        (folder/"scene.pkg").write_bytes(b"fixture")
+        uid = lib.key(folder)
+        with patch.object(lib,"backend",return_value=(None,None)):
+            self.assertEqual(lib.scan(True)[uid]["compat"],"noRenderer")
+        with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),self.home)):
+            row = lib.scan(True)[uid]
+            self.assertEqual(row["kind"],"scene")
+            self.assertEqual([x["name"] for x in row["fields"]],["bloom","speed"])
+            def command(values, screen="DP-1"):
+                return lib.scene_command([apps.parent],uid,row["sceneRev"],screen,30,"cover",
+                                         values,self.home,"wayland-1")
+            cmd = command({"speed":1.5,"bloom":True,"--bad":123})
+            self.assertEqual(cmd[-4:],["--set-property","bloom=true","--set-property","speed=1.5"])
+            self.assertIn("--unshare-all",cmd)
+            self.assertIn("--silent",cmd)
+            self.assertIn("--bg",cmd)
+            with self.assertRaises(ValueError):
+                command({"speed":99})
+            with self.assertRaises(ValueError):
+                command({}, "--help")
+            meta.write_text('{"type":"web"}')
+            with self.assertRaises(ValueError):
+                command({})
+            self.assertEqual(lib.scan(True)[uid]["kind"],"unsupported")
 
     def test_prepare(self):
         row = next(iter(lib.scan(False).values()))

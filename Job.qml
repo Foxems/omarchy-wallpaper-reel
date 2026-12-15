@@ -6,7 +6,7 @@ QtObject {
   required property var row
   property string mode: "play"
   property int rate: 0
-  readonly property string key: row && (mode === "thumb" || row.kind !== "unsupported")
+  readonly property string key: row && (mode === "thumb" || ["motion","still"].includes(row.kind))
       ? [mode,row.uid,row.rev,rate].join(":") : ""
   property var response: null
   readonly property var result: response?.done.key === key ? response.result : null

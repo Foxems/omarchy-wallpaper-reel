@@ -109,13 +109,22 @@ ShellRoot {
         if (service.layers.some(l => !l.prepared)) throw Error("transition")
         gallery.filter = "steam"
         if (gallery.workshopHint !== "steamMissing" || gallery.results.length) throw Error("Workshop refresh")
+        gallery.settings = true
+        gallery.section = "sound"
+        break
+      case 15: host.capture("sound"); return
+      case 16: gallery.section = "schedule"; break
+      case 17: host.capture("schedule"); return
+      case 18: gallery.section = "steam"; break
+      case 19: host.capture("workshop"); return
+      case 20:
         service.restore()
         break
-      case 15:
+      case 21:
         if (service.applied) throw Error("restore")
         service.opened = false
         break
-      case 16:
+      case 22:
         if (service.gallery || service.jobs.length || service.rows.length) throw Error("gallery cleanup")
         console.log("Reel passed")
         Qt.quit()

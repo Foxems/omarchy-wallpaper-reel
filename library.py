@@ -89,12 +89,99 @@ def project(folder):
     kind = str(doc.get("type", "")).lower()
     media = member(folder, doc.get("file")) if kind in ("video", "image") else None
     preview = member(folder, doc.get("preview")) or member(folder, "preview.jpg")
-    return title, media, preview
+    if kind == "scene" and (regular(folder/"scene.pkg") or regular(folder/"scene.json")):
+        return title, None, preview, kind, scene_options(doc)
+    reason = "webProject" if kind == "web" else "appProject" if kind == "application" else "missingMedia"
+    return title, media, preview, "nativeMedia" if media else reason, []
 
 
 def fingerprint(path):
     info = regular(path) if path else None
     return f"{path}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}" if info else "-"
+
+
+def scene_options(doc):
+    general = doc.get("general")
+    fields = general.get("properties") if isinstance(general, dict) else None
+    if not isinstance(fields, dict):
+        return []
+    result = []
+    for name, spec in fields.items():
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,47}", name) or not isinstance(spec, dict):
+            continue
+        if name in ("constructor", "prototype"):
+            continue
+        kind, value = spec.get("type"), spec.get("value")
+        if kind == "bool" and isinstance(value, bool):
+            result.append(dict(name=name, value=value))
+        elif kind == "slider":
+            low, high = spec.get("min"), spec.get("max")
+            if (all(type(v) in (float, int) and -100000 <= v <= 100000 for v in (low, high, value))
+                    and low <= value <= high and low < high):
+                result.append(dict(name=name, value=value, low=low, high=high))
+        if len(result) == 12:
+            break
+    return result
+
+
+def backend(roots):
+    binary = next((p for p in (Path("/usr/bin/linux-wallpaperengine"),
+                               Path("/usr/local/bin/linux-wallpaperengine"))
+                   if p.is_file() and os.access(p, os.X_OK)), None)
+    assets = next((p for root in roots for p in [root/"steamapps/common/wallpaper_engine/assets"]
+                   if p.is_dir()), None)
+    return binary, assets
+
+
+def scene_revision(folder):
+    return key("".join(fingerprint(folder/name) for name in ("project.json","scene.pkg","scene.json")))
+
+
+def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, display):
+    if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", screen) or screen.startswith("-")
+            or not re.fullmatch(r"wayland-[0-9]+", display) or not runtime.is_absolute()
+            or fit not in ("fit", "cover", "stretch") or fps not in (15, 24, 30, 60)
+            or not isinstance(values, dict)):
+        raise ValueError("invalid scene options")
+    binary, assets = backend(roots)
+    if not binary or not assets:
+        raise ValueError("renderer or assets missing")
+    for root in roots:
+        for folder in (root/"steamapps/workshop/content/431960").glob("*"):
+            if (key(folder) != uid or not re.fullmatch("[0-9]{1,20}", folder.name)
+                    or folder.is_symlink() or not folder.is_dir() or scene_revision(folder) != revision):
+                continue
+            _, _, _, kind, fields = project(folder)
+            if kind != "scene":
+                raise ValueError("not a scene")
+            # No Steam home, network, audio server, or shell interpolation. Only the
+            # compositor socket, rendering devices and read-only project data.
+            cmd = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+                   "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
+                   "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
+                   "--proc", "/proc", "--dev", "/dev", "--dev-bind", "/dev/dri", "/dev/dri",
+                   "--ro-bind", "/sys", "/sys", "--tmpfs", "/tmp", "--dir", "/tmp/home",
+                   "--perms", "0700", "--dir", "/run/user", "--ro-bind", str(runtime/display),
+                   "/run/user/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0",
+                   "--setenv", "XDG_SESSION_TYPE", "wayland", "--setenv", "XDG_RUNTIME_DIR", "/run/user",
+                   "--setenv", "HOME", "/tmp/home", "--setenv", "PATH", "/usr/bin",
+                   "--ro-bind", str(assets), "/assets", "--ro-bind", str(folder), "/project",
+                   str(binary), "--assets-dir", "/assets", "--silent", "--no-audio-processing",
+                   "--fps", str(fps), "--scaling", "fill" if fit == "cover" else fit,
+                   "--screen-root", screen, "--bg", "/project"]
+            for field in fields:
+                name = field["name"]
+                if name not in values:
+                    continue
+                value = values[name]
+                if "low" in field:
+                    if type(value) not in (int, float) or not field["low"] <= value <= field["high"]:
+                        raise ValueError("slider outside project limits")
+                elif not isinstance(value, bool):
+                    raise ValueError("invalid toggle")
+                cmd.extend(["--set-property", name+"="+json.dumps(value)])
+            return cmd
+    raise ValueError("project missing or changed")
 
 
 def workshop_status(roots, rows):
@@ -138,6 +225,7 @@ def scan(steam, watch=lambda path: None, *, roots=None):
     if steam:
         if roots is None:
             roots = libraries(watch)
+        binary, assets = backend(roots)
         for root in roots:
             watch(root / "steamapps")
             base = root / "steamapps/workshop/content/431960"
@@ -149,11 +237,19 @@ def scan(steam, watch=lambda path: None, *, roots=None):
                     continue
                 watch(folder)
                 try:
-                    title, media, preview = project(folder)
+                    title, media, preview, item_type, fields = project(folder)
                     for path in (media, preview):
                         if path:
                             watch(path.parent)
                     add("steam", title, folder, media, preview)
+                    row = items[key(folder)]
+                    row["compat"] = item_type
+                    if item_type == "scene":
+                        row.update(ext="SCENE", sceneRev=scene_revision(folder), fields=fields)
+                        if binary and assets:
+                            row["kind"] = "scene"
+                        else:
+                            row["compat"] = "noRenderer" if not binary else "noAssets"
                 except OSError:
                     continue
                 if len(items) >= LIMIT:
@@ -364,7 +460,9 @@ def main():
             try:
                 roots = libraries(fresh.add) if steam else []
                 rows = scan(steam, fresh.add, roots=roots)
-                emit(workshop=workshop_status(roots, rows) if steam else "",
+                binary, assets = backend(roots) if steam else (None, None)
+                emit(engine="noRenderer" if not binary else "noAssets" if not assets else "sceneReady",
+                     workshop=workshop_status(roots, rows) if steam else "",
                      rows=[{k: v for k, v in r.items() if k not in ("media", "poster")} for r in rows.values()])
             except OSError:
                 emit(error="scanError")
@@ -374,4 +472,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 8 and sys.argv[1] == "--scene":
+        uid, revision, screen, fps, options = sys.argv[2:7]
+        cmd = scene_command(libraries(lambda _: None), uid, revision, screen, int(fps),
+                            sys.argv[7], json.loads(options), Path(os.environ["XDG_RUNTIME_DIR"]),
+                            os.environ["WAYLAND_DISPLAY"])
+        os.execv(cmd[0], cmd)
+    else:
+        main()

@@ -48,8 +48,13 @@ Rectangle {
   property bool preview: false
   readonly property bool previewAudio: preview && !view.paused && view.ready && !!view.result?.audio && !draft.muted
   property bool advanced: false
-  onUidChanged: {
-    draft = manager.prefs.styles[uid] || Model.defaults
+  readonly property bool scene: selected?.kind === "scene"
+  readonly property bool sceneEnabled: scene && !!manager.prefs.scenes && manager.prefs.steam
+  readonly property string selectionKey: uid+"-"+(selected?.sceneRev || "")
+  onSelectionKeyChanged: {
+    const saved = manager.prefs.styles[uid] || Model.defaults
+    draft = scene && saved.sceneRev !== selected.sceneRev
+        ? Object.assign({},Model.defaults,{sceneRev:selected.sceneRev,values:{}}) : saved
     preview = false
     advanced = false
   }
@@ -282,7 +287,7 @@ Rectangle {
                     font.pixelSize: Style.font.body
                     color: "white"
                     text: tile.current ? "  "+gallery.tr.t("active") : tile.modelData.kind === "motion"
-                        ? "  "+tile.modelData.ext : gallery.tr.t("unsupported")
+                        ? "  "+tile.modelData.ext : gallery.tr.t(tile.modelData.kind === "scene" ? "scene" : "unsupported")
                   }
                 }
               }
@@ -358,6 +363,18 @@ Rectangle {
               readonly property var display: gallery.manager.displays.find(s => s.name === gallery.target)
               readonly property real aspect: display ? display.width/display.height : 16/9
               implicitHeight: Math.min(width/aspect, Style.space(270))
+              Job {
+                id: projectPoster
+                manager: gallery.manager
+                row: gallery.scene || gallery.selected?.kind === "unsupported" ? gallery.selected : null
+                mode: "thumb"
+              }
+              Image {
+                anchors.fill: parent
+                asynchronous: true
+                source: projectPoster.result?.url || ""
+                fillMode: Image.PreserveAspectFit
+              }
               Surface {
                 id: view
                 anchors.centerIn: parent
@@ -370,11 +387,11 @@ Rectangle {
               }
               Caption {
                 anchors.centerIn: parent
-                visible: !view.ready
+                visible: !view.ready && !projectPoster.result?.url
                 width: parent.width-gallery.gap*2
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
-                text: gallery.tr.t(gallery.selected?.kind === "unsupported" ? "blocked" : view.failed ? "broken" : "preparing")
+                text: gallery.tr.t(gallery.scene ? "noPreview" : gallery.selected?.kind === "unsupported" ? "blocked" : view.failed ? "broken" : "preparing")
               }
               Action {
                 visible: view.movie && !view.failed && !!view.result
@@ -400,8 +417,14 @@ Rectangle {
               }
               Action { label: gallery.favorite ? "" : ""; Accessible.name: gallery.tr.t("stars"); onTriggered: gallery.star() }
             }
+            Caption {
+              visible: gallery.selected?.origin === "steam"
+              Layout.fillWidth: true
+              wrapMode: Text.Wrap
+              text: gallery.tr.t(gallery.scene && !gallery.sceneEnabled ? "sceneDisabled" : gallery.selected?.compat || "nativeMedia")
+            }
             RowLayout {
-              visible: view.ready
+              visible: view.ready || gallery.sceneEnabled
               Repeater {
                 model: ["cover","fit","stretch"]
                 Action {
@@ -440,6 +463,11 @@ Rectangle {
                 canPanY: view.panY
               }
             }
+            Loader {
+              Layout.fillWidth: true
+              active: gallery.sceneEnabled
+              sourceComponent: SceneControls { host: gallery }
+            }
             Assignments { host: gallery; available: commit.enabled }
             Line {}
             RowLayout {
@@ -475,7 +503,7 @@ Rectangle {
         Caption {
           Layout.fillWidth: true
           text: !gallery.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
-              : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t("broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
+              : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t(gallery.active.kind === "scene" ? "sceneFailed" : "broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
               : gallery.tr.t("active")+": "+gallery.active.title
         }
         RowLayout {
@@ -488,8 +516,8 @@ Rectangle {
             id: commit
             Layout.fillWidth: true
             selected: true
-            label: gallery.tr.t("apply")
-            enabled: view.ready && !!gallery.target && gallery.manager.ready
+            label: gallery.tr.t(gallery.scene ? "applyScene" : "apply")
+            enabled: (view.ready || gallery.sceneEnabled) && !!gallery.target && gallery.manager.ready
             onTriggered: gallery.apply()
           }
         }
@@ -543,28 +571,47 @@ Rectangle {
           visible: gallery.section === "steam"
           Layout.fillWidth: true
           spacing: gallery.gap
-        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("rights") }
-        Action {
-          selected: gallery.manager.prefs.steam
-          label: (selected ? "  " : "")+gallery.tr.t("discover")
-          onTriggered: {
-            gallery.filter = "all"
-            gallery.manager.save({steam:!gallery.manager.prefs.steam})
-            gallery.manager.refresh()
+          Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("rights") }
+          Action {
+            selected: gallery.manager.prefs.steam
+            label: (selected ? "  " : "")+gallery.tr.t("discover")
+            onTriggered: {
+              gallery.filter = "all"
+              gallery.manager.save({steam:!gallery.manager.prefs.steam})
+              gallery.manager.refresh()
+            }
           }
-        }
-        Label {
-          Layout.fillWidth: true
-          wrapMode: Text.Wrap
-          visible: !!gallery.workshopHint
-          text: visible ? gallery.tr.t(gallery.workshopHint) : ""
-        }
-        Action {
-          visible: gallery.manager.prefs.steam
-          enabled: !gallery.manager.loading
-          label: gallery.tr.t("rescan")
-          onTriggered: gallery.manager.refresh()
-        }
+          Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: !!gallery.workshopHint
+            text: visible ? gallery.tr.t(gallery.workshopHint) : ""
+          }
+          Action {
+            visible: gallery.manager.prefs.steam
+            enabled: !gallery.manager.loading
+            label: gallery.tr.t("rescan")
+            onTriggered: gallery.manager.refresh()
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: gallery.manager.prefs.steam
+            wrapMode: Text.Wrap
+            text: gallery.manager.engine ? gallery.tr.t(gallery.manager.engine) : ""
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: gallery.manager.prefs.steam
+            wrapMode: Text.Wrap
+            text: gallery.tr.t("sceneTrust")
+          }
+          Action {
+            visible: gallery.manager.prefs.steam
+            selected: !!gallery.manager.prefs.scenes
+            enabled: selected || gallery.manager.engine === "sceneReady"
+            label: (selected ? "  " : "")+gallery.tr.t("enableScenes")
+            onTriggered: gallery.manager.save({scenes:!selected})
+          }
         }
         Action { visible: gallery.narrow; label: gallery.tr.t("browse"); onTriggered: gallery.workshop() }
         Action { visible: gallery.narrow; label: gallery.tr.t("folder"); onTriggered: gallery.manager.send({folder:true}) }

@@ -27,6 +27,10 @@ function validate(s) {
     const p = s.styles[key]
     if (!id(key) || !["cover","fit","stretch"].includes(p.fit) || typeof p.muted !== "boolean"
         || ![0,15,24,30,60].includes(p.fps)) throw Error("style")
+    if (p.sceneRev !== undefined && (!id(p.sceneRev) || !p.values ||
+        Object.keys(p.values).length > 12 || Object.entries(p.values).some(([k,v]) =>
+        !/^[a-zA-Z][a-zA-Z0-9_]{0,47}$/.test(k) || !(typeof v === "boolean" || Number.isFinite(v)))))
+      throw Error("scene")
     for (const [k,min,max] of [["zoom",100,200],["x",0,100],["y",0,100],["brightness",-50,50],
          ["saturation",-100,100],["speed",50,200],["volume",0,100]]) {
       if (!Number.isInteger(p[k]) || p[k]<min || p[k]>max) throw Error("range")
@@ -50,6 +54,7 @@ function validate(s) {
       typeof a.focus !== "boolean" || typeof a.mute !== "boolean" ||
       !["mix","duck","silence"].includes(a.other) ||
       typeof a.device !== "string" || a.device.length > 512) throw Error("audio")
+  if (s.scenes !== undefined && typeof s.scenes !== "boolean") throw Error("renderer")
   if (s.location != null && (!Number.isFinite(s.location.lat) || Math.abs(s.location.lat)>90 ||
       !Number.isFinite(s.location.lon) || Math.abs(s.location.lon)>180)) throw Error("location")
   return s

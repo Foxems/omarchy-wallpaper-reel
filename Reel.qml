@@ -44,6 +44,7 @@ Item {
   property var rows: []
   property var index: ({})
   property string problem: ""
+  property string engine: ""
   property string workshopStatus: ""
   property bool loading: false
   property var jobs: []
@@ -141,6 +142,7 @@ Item {
     if (m.error) { problem = m.error; loading = false }
     if (m.folder && Qt.openUrlExternally(m.folder)) opened = false
     if (m.rows) {
+      engine = m.engine || ""
       workshopStatus = m.workshop || ""
       const map = {}
       for (const row of m.rows) map[row.uid] = row
