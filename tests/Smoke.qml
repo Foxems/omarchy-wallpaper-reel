@@ -98,6 +98,7 @@ ShellRoot {
         const other = service.rows.find(r => r.kind === "still" && r.uid !== gallery.current)
         service.assign(gallery.target,service.conditions.theme,other.uid,gallery.draft)
         if (gallery.current !== other.uid) throw Error("theme rule")
+        Commons.Color.loadColors('background = "'+host.original.toString()+'"')
         service.save({steam:true})
         service.opened = false
         break
@@ -109,6 +110,7 @@ ShellRoot {
         if (service.layers.some(l => !l.prepared)) throw Error("transition")
         gallery.filter = "steam"
         if (gallery.workshopHint !== "steamMissing" || gallery.results.length) throw Error("Workshop refresh")
+        gallery.width = 520
         gallery.settings = true
         gallery.section = "sound"
         break
@@ -118,13 +120,23 @@ ShellRoot {
       case 18: gallery.section = "steam"; break
       case 19: host.capture("workshop"); return
       case 20:
-        service.restore()
+        gallery.settings = false
+        gallery.detail = true
+        gallery.filter = "all"
+        gallery.automatic.expanded = true
         break
       case 21:
+        gallery.showAssignments()
+        break
+      case 22: host.capture("assignments"); return
+      case 23:
+        service.restore()
+        break
+      case 24:
         if (service.applied) throw Error("restore")
         service.opened = false
         break
-      case 22:
+      case 25:
         if (service.gallery || service.jobs.length || service.rows.length) throw Error("gallery cleanup")
         console.log("Reel passed")
         Qt.quit()

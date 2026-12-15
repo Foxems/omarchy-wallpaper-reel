@@ -18,7 +18,7 @@ PanelWindow {
       [workspace,conditions.weather,conditions.period,conditions.theme])
   readonly property var row: manager.index[current] || null
   readonly property var monitor: Hyprland.monitorFor(outputScreen)
-  readonly property var clients: !monitor ? [] : Hyprland.toplevels.values
+  property var clients: !monitor ? [] : Hyprland.toplevels.values
       .filter(t => t.workspace && t.workspace.id === monitor.activeWorkspace?.id)
       .map(t => t.lastIpcObject)
   readonly property bool fullscreen: clients.some(c => c && !c.hidden && c.fullscreen >= 2)

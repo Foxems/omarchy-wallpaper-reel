@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -71,7 +72,7 @@ class Library(unittest.TestCase):
         uid = lib.key(folder)
         with patch.object(lib,"backend",return_value=(None,None)):
             self.assertEqual(lib.scan(True)[uid]["compat"],"noRenderer")
-        with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),self.home)):
+        with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),apps)):
             row = lib.scan(True)[uid]
             self.assertEqual(row["kind"],"scene")
             self.assertEqual([x["name"] for x in row["fields"]],["bloom","speed"])
@@ -83,6 +84,15 @@ class Library(unittest.TestCase):
             self.assertIn("--unshare-all",cmd)
             self.assertIn("--silent",cmd)
             self.assertIn("--bg",cmd)
+            # Exercise the actual namespace setup with a local probe instead of
+            # requiring the optional engine, downloaded content or a compositor.
+            with socket.socket(socket.AF_UNIX) as wayland:
+                wayland.bind(str(self.home/"wayland-1"))
+                probe = cmd[:cmd.index("/usr/bin/linux-wallpaperengine")]
+                subprocess.run(probe+["/usr/bin/python3","-I","-c",
+                    "from pathlib import Path; assert Path('/project/scene.pkg').is_file(); "
+                    "assert Path('/run/user/wayland-0').is_socket(); "
+                    "assert not Path('/home').exists()"], check=True, timeout=5)
             with self.assertRaises(ValueError):
                 command({"speed":99})
             with self.assertRaises(ValueError):

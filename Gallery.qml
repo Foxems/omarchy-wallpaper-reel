@@ -47,6 +47,10 @@ Rectangle {
   property var draft: Model.defaults
   property bool preview: false
   readonly property bool previewAudio: preview && !view.paused && view.ready && !!view.result?.audio && !draft.muted
+  property alias automatic: automatic
+  function showAssignments() {
+    scroll.contentY = Math.max(0,Math.min(automatic.y,scroll.contentHeight-scroll.height))
+  }
   property bool advanced: false
   readonly property bool scene: selected?.kind === "scene"
   readonly property bool sceneEnabled: scene && !!manager.prefs.scenes && manager.prefs.steam
@@ -468,7 +472,12 @@ Rectangle {
               active: gallery.sceneEnabled
               sourceComponent: SceneControls { host: gallery }
             }
-            Assignments { host: gallery; available: commit.enabled }
+            Assignments {
+              id: automatic
+              host: gallery
+              available: commit.enabled
+              onExpandedChanged: if (expanded) Qt.callLater(gallery.showAssignments)
+            }
             Line {}
             RowLayout {
               Label { Layout.fillWidth: true; text: gallery.tr.t("queue")+"  "+gallery.config.queue.length; font.bold: true }

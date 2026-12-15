@@ -55,7 +55,7 @@ def run(work, env, benchmark=False):
                     raise AssertionError(line)
                 if not benchmark:
                     print(line, end="")
-            assert process.wait() == 0 and (not benchmark or samples == 4)
+            assert process.wait() == 0 and (not benchmark or samples == 5)
         finally:
             timeout.cancel()
             if process.poll() is None:

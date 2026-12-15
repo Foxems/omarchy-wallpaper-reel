@@ -13,8 +13,8 @@ Item {
 
   // Follow playback links, never microphone inputs or our own Qt audio output.
   readonly property var links: listening && settings.other !== "mix"
-      ? Pipewire.links.values.filter(l => l?.source?.isStream && l.source.audio && !l.source.isSink) : []
-  PwObjectTracker { objects: sound.links.map(l => l.source) }
+      ? Pipewire.links.values.filter(l => l?.source?.isStream && l.source.audio) : []
+  PwObjectTracker { objects: sound.links.map(l => l.source).filter((n,i,nodes) => nodes.indexOf(n) === i) }
   readonly property bool competing: links.some(l => {
     const n = l?.source
     if (!n?.ready || l.state !== PwLinkState.Active || n.audio?.muted || !n.audio?.volume) return false
