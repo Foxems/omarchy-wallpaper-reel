@@ -55,5 +55,11 @@
   "mix":"Ponechat",
   "duck":"Snížit na 20 %",
   "silence":"Ztlumit",
-  "audioHelp":"Videa jsou ve výchozím stavu ztlumená. V úpravách videa zapněte zvuk a nastavte hlasitost. Ozvučený náhled ztlumí plochu."
+  "audioHelp":"Videa jsou ve výchozím stavu ztlumená. V úpravách videa zapněte zvuk a nastavte hlasitost. Ozvučený náhled ztlumí plochu.",
+  "assignments":"Automatické tapety",
+  "pinWorkspace":"Použít na ploše %1",
+  "noWorkspace":"Žádná aktivní plocha",
+  "ruleTitle":"Plocha %1 · %2",
+  "assignHelp":"Přiřaďte tapetu k aktivní ploše monitoru. Použít změní výchozí tapetu. Obnovit odebere přiřazení.",
+  "unpin":"Odebrat přiřazení"
 }

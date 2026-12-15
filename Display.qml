@@ -12,7 +12,9 @@ PanelWindow {
   screen: outputScreen
   readonly property string connector: outputScreen?.name || ""
   readonly property var config: manager.output(connector)
-  readonly property var row: manager.index[config.current] || null
+  readonly property string workspace: Model.workspaceKey(monitor?.activeWorkspace)
+  readonly property string current: Model.resolve(config, manager.index, [workspace])
+  readonly property var row: manager.index[current] || null
   readonly property var monitor: Hyprland.monitorFor(outputScreen)
   readonly property var clients: !monitor ? [] : Hyprland.toplevels.values
       .filter(t => t.workspace && t.workspace.id === monitor.activeWorkspace?.id)
@@ -39,14 +41,14 @@ PanelWindow {
     anchors.fill: parent
     manager: layer.manager
     row: layer.released ? null : layer.row
-    options: manager.prefs.styles[layer.config.current] || Model.defaults
+    options: manager.prefs.styles[layer.current] || Model.defaults
     paused: layer.stopped
     quiet: layer.manager.gallery?.previewAudio === true ||
            (layer.manager.prefs.audio.focus && !!Hyprland.focusedMonitor && layer.monitor !== Hyprland.focusedMonitor)
   }
   Timer {
     interval: Math.max(1, layer.config.minutes)*60000
-    running: layer.config.minutes > 0 && !layer.stopped && layer.config.queue.length > 0
+    running: layer.config.minutes > 0 && layer.current === layer.config.current && !layer.stopped && layer.config.queue.length > 0
     repeat: true
     onTriggered: layer.manager.advance(layer.connector)
   }

@@ -22,6 +22,9 @@ function validate(s) {
     }
   }
   for (const o of Object.values(s.outputs)) {
+    if (o.rules !== undefined && (!o.rules || typeof o.rules !== "object" || Array.isArray(o.rules) ||
+        Object.keys(o.rules).length > 256 || Object.entries(o.rules).some(([k,v]) =>
+          !/^ws:[^\x00-\x1f]{1,96}$/.test(k) || !id(v)))) throw Error("assignment")
     if (!(o.current === "" || id(o.current)) || !list(o.queue) || ![0,1,5,15,30,60].includes(o.minutes))
       throw Error("display")
   }
@@ -89,4 +92,22 @@ function covered(m, clients) {
     gaps = next
   }
   return false
+}
+
+function workspaceKey(workspace) {
+  if (!workspace || !Number.isInteger(workspace.id) || !workspace.id) return ""
+  const name = workspace.id > 0 ? String(workspace.id) : workspace.name
+  return name && name.length <= 96 && !/[\x00-\x1f]/.test(name) ? "ws:"+name : ""
+}
+
+function assigned(output) {
+  return !!(output.current || output.minutes || Object.keys(output.rules || {}).length)
+}
+
+function resolve(output, index, slots) {
+  for (const slot of slots) {
+    const uid = output.rules?.[slot]
+    if (uid && index[uid] && index[uid].kind !== "unsupported") return uid
+  }
+  return output.current
 }

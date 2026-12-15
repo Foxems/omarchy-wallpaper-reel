@@ -37,11 +37,12 @@ Rectangle {
   }
   readonly property string workshopHint: manager.prefs.steam && !manager.loading && !manager.error
       ? manager.workshopStatus : ""
-  readonly property var selected: results.find(r => r.uid === chosen) || results.find(r => r.uid === config.current) || results[0] || null
+  readonly property var selected: results.find(r => r.uid === chosen) || results.find(r => r.uid === current) || results[0] || null
   readonly property string uid: selected?.uid || ""
   readonly property bool favorite: manager.prefs.stars.includes(uid)
   readonly property bool queued: config.queue.includes(uid)
-  readonly property var active: manager.index[config.current]
+  readonly property string current: desktop?.current || config.current
+  readonly property var active: manager.index[current]
   readonly property var desktop: manager.layers.find(l => l.connector === target)
   property var draft: Model.defaults
   property bool preview: false
@@ -68,6 +69,11 @@ Rectangle {
     if (i < 0 || i >= results.length) return
     chosen = results[i].uid
     grid.positionViewAtIndex(i,GridView.Contain)
+  }
+  function pin(slot) {
+    if (!commit.enabled || !slot) return
+    chosen = uid
+    manager.assign(target,slot,uid,draft)
   }
   function apply() { if (commit.enabled && commit.visible) manager.apply(target,uid,draft) }
   function back() {
@@ -240,7 +246,7 @@ Rectangle {
             required property int index
             width: grid.cellWidth-gallery.gap
             height: grid.cellHeight-gallery.gap
-            readonly property bool current: gallery.config.current === modelData.uid && !!gallery.desktop?.prepared
+            readonly property bool current: gallery.current === modelData.uid && !!gallery.desktop?.prepared
             readonly property bool marked: gallery.uid === modelData.uid
             Job { id: thumb; manager: gallery.manager; row: tile.modelData; mode: "thumb" }
             Rectangle {
@@ -434,6 +440,7 @@ Rectangle {
                 canPanY: view.panY
               }
             }
+            Assignments { host: gallery; available: commit.enabled }
             Line {}
             RowLayout {
               Label { Layout.fillWidth: true; text: gallery.tr.t("queue")+"  "+gallery.config.queue.length; font.bold: true }
@@ -467,15 +474,15 @@ Rectangle {
         }
         Caption {
           Layout.fillWidth: true
-          text: !gallery.config.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
+          text: !gallery.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
               : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t("broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
               : gallery.tr.t("active")+": "+gallery.active.title
         }
         RowLayout {
           Action {
-            enabled: !!gallery.config.current || !!gallery.config.minutes
+            enabled: Model.assigned(gallery.config)
             label: gallery.tr.t("restore")
-            onTriggered: gallery.manager.setOutput(gallery.target,{current:"",minutes:0})
+            onTriggered: gallery.manager.setOutput(gallery.target,{current:"",minutes:0,rules:{}})
           }
           Action {
             id: commit

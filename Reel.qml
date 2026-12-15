@@ -19,7 +19,7 @@ Item {
     return Commons.IpcRegistry.handlerFor("lock")?.isLocked() === "true"
   }
   readonly property var prefs: file.custom || Model.initial()
-  readonly property bool applied: Object.values(prefs.outputs).some(o => o.current || o.minutes)
+  readonly property bool applied: Object.values(prefs.outputs).some(Model.assigned)
   readonly property var policy: Model.policy(prefs)
   IdleMonitor {
     id: idle
@@ -81,6 +81,16 @@ Item {
     const styles = Object.assign({}, prefs.styles)
     styles[uid] = style
     setOutput(name, {current:uid}, styles)
+  }
+  function assign(name,slot,uid,style) {
+    if (!name || !slot) return
+    const rules = Object.assign({},output(name).rules)
+    const styles = Object.assign({},prefs.styles)
+    if (uid) {
+      rules[slot] = uid
+      styles[uid] = style
+    } else delete rules[slot]
+    setOutput(name,{rules},styles)
   }
   function restore() {
     const outputs = Object.assign({}, prefs.outputs)

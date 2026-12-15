@@ -20,3 +20,13 @@ test("monitor coverage excludes reserved bar, handles overlapping tiles and gaps
   assert(!m.covered(mon,[tile(-100),tile(-39)]))
   assert(!m.covered(mon,[tile(-100),{...tile(-60),hidden:true}]))
 })
+test("workspace pins override only their output and ignore missing files",()=>{
+  const uid = "a".repeat(32)
+  const o = {current:"",queue:[],minutes:0,rules:{"ws:2":uid}}
+  assert(m.assigned(o))
+  assert.equal(m.resolve(o,{[uid]:{kind:"motion"}},[m.workspaceKey({id:2})]),uid)
+  assert.equal(m.resolve(o,{},["ws:2"]),"")
+  assert.equal(m.resolve(o,{[uid]:{kind:"still"}},["ws:3"]),"")
+  assert.equal(m.workspaceKey({id:-1337,name:"dev"}),"ws:dev")
+  assert.throws(()=>m.validate({...m.initial(),outputs:{DP:{...o,rules:{bad:uid}}}}))
+})
