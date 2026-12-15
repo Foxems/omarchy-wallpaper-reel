@@ -10,6 +10,7 @@ import re
 import resource
 import select
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -54,7 +55,7 @@ def libraries(watch):
     result = set()
     for root in roots:
         for folder in ("steamapps", "config"):
-            watch(root / folder)
+            watch(root / folder / 'libraryfolders.vdf')
             try:
                 text = read(root / folder / "libraryfolders.vdf", 2**20)
             except OSError:
@@ -228,7 +229,8 @@ def scan(steam, watch=lambda path: None, *, roots=None):
             roots = libraries(watch)
         binary, assets = backend(roots)
         for root in roots:
-            watch(root / "steamapps")
+            watch(root / "steamapps/appmanifest_431960.acf")
+            watch(root / "steamapps/common/wallpaper_engine/assets")
             base = root / "steamapps/workshop/content/431960"
             watch(base)
             if not base.is_dir():
@@ -475,7 +477,8 @@ def prepare(row, mode, rate=0, task=None):
             cached = json.loads(read(meta,4096))
             if (isinstance(cached,dict) and cached.get("url") == dest.as_uri()
                     and all(isinstance(cached.get(k),int) and 0 < cached[k] <= 50000000 for k in ("width","height"))):
-                dest.touch()
+                if time.time() - dest.stat().st_mtime > 3600:
+                    dest.touch()
                 return cached
         except (ValueError, RecursionError):
             pass
@@ -542,15 +545,33 @@ class Watches:
         self.fd = self.lib.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         if self.fd < 0:
             raise OSError
-        self.paths = set()
+        self.paths = {}
+        self.filters = {}
 
     def add(self, path):
+        # Watch the nearest existing parent, filtering unrelated sibling writes.
+        name = None
         while not path.is_dir() and path != path.parent:
+            name = os.fsencode(path.name)
             path = path.parent
         if path not in self.paths:
-            self.paths.add(path)
-            if self.lib.inotify_add_watch(self.fd, os.fsencode(path), 0xfc8) < 0:
+            self.paths[path] = self.lib.inotify_add_watch(self.fd, os.fsencode(path), 0xfc8)
+            if self.paths[path] < 0:
                 emit(error="watch")
+        # Aliases of the same Steam directory share a watch descriptor.
+        self.filters.setdefault(self.paths[path], set()).add(name)
+
+    def changed(self):
+        events = os.read(self.fd, 65536)
+        pos = 0
+        while pos < len(events):
+            wd, _, _, length = struct.unpack_from("iIII", events, pos)
+            pos += 16
+            names = self.filters.get(wd)
+            if not length or not names or None in names or events[pos:pos+length].rstrip(b"\0") in names:
+                return True
+            pos += length
+        return False
 
 
 def trim_cache():
@@ -587,8 +608,7 @@ def main():
     while True:
         timeout = None if deadline is None else max(0, deadline - time.monotonic())
         ready = select.select([0, watches.fd], [], [], timeout)[0]
-        if watches.fd in ready:
-            os.read(watches.fd, 65536)
+        if watches.fd in ready and watches.changed():
             # Continuous writes in Steam's config directory must not starve scans.
             if deadline is None:
                 deadline = time.monotonic() + .35

@@ -18,7 +18,8 @@ PanelWindow {
       [workspace,conditions.weather,conditions.period,conditions.theme],manager.prefs)
   readonly property var row: manager.index[current] || null
   readonly property var monitor: Hyprland.monitorFor(outputScreen)
-  property var clients: !monitor ? [] : Hyprland.toplevels.values
+  readonly property bool needsVisibility: row?.kind === "motion" || scene || config.minutes > 0
+  property var clients: !needsVisibility || !monitor ? [] : Hyprland.toplevels.values
       .filter(t => t.workspace && t.workspace.id === monitor.activeWorkspace?.id)
       .map(t => t.lastIpcObject)
   readonly property bool fullscreen: clients.some(c => c && !c.hidden && c.fullscreen >= 2)

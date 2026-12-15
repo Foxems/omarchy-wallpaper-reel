@@ -180,6 +180,8 @@ class Library(unittest.TestCase):
             apps = self.home/".local/share/Steam/steamapps"
             apps.mkdir(parents=True)
             self.assertEqual(count("engineMissing"),1)
+            (apps/"appmanifest_42.acf").touch()
+            self.assertFalse(select.select([p.stdout],[],[],.65)[0])
             (apps/"appmanifest_431960.acf").touch()
             self.assertEqual(count("workshopEmpty"),1)
             folder = apps/"workshop/content/431960/5"

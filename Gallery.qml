@@ -417,13 +417,13 @@ Rectangle {
               Job {
                 id: projectPoster
                 manager: gallery.manager
-                row: view.movie || gallery.scene || gallery.selected?.kind === "unsupported" ? gallery.selected : null
+                row: gallery.inspectorVisible && (view.movie || gallery.scene || gallery.selected?.kind === "unsupported") ? gallery.selected : null
                 mode: "thumb"
               }
               Job {
                 id: inspection
                 manager: gallery.manager
-                row: view.movie ? gallery.selected : null
+                row: gallery.inspectorVisible && view.movie ? gallery.selected : null
                 mode: "inspect"
                 onResultChanged: if (result) gallery.startSample()
               }

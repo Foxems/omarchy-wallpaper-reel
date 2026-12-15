@@ -23,7 +23,7 @@ Item {
   readonly property var policy: Model.policy(prefs)
   IdleMonitor {
     id: idle
-    enabled: reel.applied && reel.policy.idle > 0
+    enabled: reel.tracksWindows && reel.policy.idle > 0
     timeout: Math.max(1,reel.policy.idle)
     respectInhibitors: false
   }
@@ -40,7 +40,7 @@ Item {
   Sound {
     id: soundPolicy
     settings: reel.prefs.audio
-    listening: !settings.mute && (reel.opened || reel.layers.some(d => d.audible))
+    listening: !settings.mute && (reel.gallery?.previewAudio === true || reel.layers.some(d => d.audible))
   }
   property var rows: []
   property var index: ({})
@@ -55,6 +55,7 @@ Item {
   property alias strings: catalog
   readonly property var gallery: overlay.item?.content
   readonly property var layers: outputs.instances
+  readonly property bool tracksWindows: layers.some(d => d.needsVisibility)
   readonly property string error: file.failed ? "stateError" : problem
   readonly property bool ready: file.ready
   onLockedChanged: if (locked) opened = false
@@ -188,7 +189,7 @@ Item {
     onTriggered: Hyprland.refreshToplevels()
   }
   Connections {
-    target: Hyprland
+    target: reel.tracksWindows ? Hyprland : null
     function onRawEvent(event) {
       if (!reel.applied) return
       if (reel.policy.cover && ["openwindow","closewindow","movewindow","changefloatingmode","workspace","activewindowv2","resizewindow"].includes(event.name))
@@ -202,7 +203,7 @@ Item {
   }
   Variants {
     id: outputs
-    model: reel.applied ? reel.displays : []
+    model: reel.applied ? reel.displays.filter(s => Model.assigned(reel.output(s.name))) : []
     Display { required property var modelData; outputScreen: modelData; manager: reel }
   }
   Loader {

@@ -99,7 +99,7 @@ Item {
         readonly property bool wantsAudio: !!frame.result?.audio && !frame.options.muted && !frame.quiet &&
             !frame.manager.prefs.audio.mute && frame.options.volume > 0 && frame.manager.prefs.audio.master > 0
         function syncTrack() {
-          if (!hasAudio) return
+          if (!audioTracks.length) return
           const track = wantsAudio ? 0 : -1
           if (activeAudioTrack !== track) activeAudioTrack = track
         }

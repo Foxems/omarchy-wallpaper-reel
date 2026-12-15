@@ -28,7 +28,7 @@ ShellRoot {
           service.busy, service.jobs.map(j=>[j.key,j.waiting,j.result])]))
       switch (step++) {
       case 0:
-        if (host.desktop.row.kind !== "motion") throw Error("movie")
+        if (service.layers.length !== 1 || !service.tracksWindows || host.desktop.row.kind !== "motion") throw Error("movie")
         console.log("sample playing")
         interval = 5500
         break
@@ -55,7 +55,7 @@ ShellRoot {
         interval = 1200
         break
       case 6:
-        if (!host.desktop.prepared || host.desktop.row.kind !== "still" || host.desktop.stopped) throw Error("still")
+        if (service.tracksWindows || !host.desktop.prepared || host.desktop.row.kind !== "still" || host.desktop.stopped) throw Error("still")
         console.log("sample still")
         interval = 5500
         break
