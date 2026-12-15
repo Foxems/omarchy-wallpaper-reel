@@ -18,7 +18,7 @@
 
 ## Install
 
-Wallpaper Reel **0.2.2** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
+Wallpaper Reel **0.3.0** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
 
 **Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. On Omarchy, install missing packages with:
 
@@ -79,7 +79,9 @@ For example, apply a muted MP4 at 75% speed and 24 FPS on the external monitor. 
 
 Select a display and a wallpaper. Open **Automatic wallpapers** under the preview. Click **Use on workspace** to pin it to the current Hyprland workspace, or choose a condition like **Sunset**. The rule saves immediately with the current adjustments. Each display has its own rules. Remove a rule with the × beside its name.
 
-Reel checks **workspace → weather → time → theme → default** in order. Missing or unsupported rule targets are skipped. **Apply** changes the default. **Restore** clears the display's assignments and rules, leaving the playlist intact. A different active rule holds playlist rotation until the default returns. Native media changes use a short crossfade when playing.
+Reel checks **workspace → daily schedule → weather → time of day → theme → default** in order. Missing or unsupported rule targets are skipped. **Apply** changes the default. **Restore** clears the display's assignments and rules, leaving the playlist intact. A different active rule holds playlist rotation until the default returns.
+
+For a daily schedule, enter `07:30` under **Automatic wallpapers** and choose **Assign time**. Repeat with another wallpaper at `19:00`. The evening wallpaper remains active past midnight until 07:30. Local times are checked once a minute; they don't require a location. A single valid time assignment applies all day. Remove all daily times to return to weather and theme rules.
 
 - **Offline** uses local time. Sunrise runs from 06–08, day from 08–18, sunset from 18–20 and night from 20–06. Light and dark follow Omarchy's background color.
 - **Optional weather and sun times** use **Settings → Time & weather**. Enter approximate latitude and longitude and choose **Save & enable**. Reel stores them in its local settings file and sends them via curl to [Open-Meteo](https://open-meteo.com/en/docs) every 30 minutes while the gallery or a time or weather rule is active. Sunrise and sunset each cover 30 minutes on either side of the event. Without fresh data Reel uses local hours and skips weather. **Disable & forget** clears the saved coordinates and stops requests.
@@ -103,7 +105,32 @@ The lower of the profile and video caps wins. Changing the effective cap may pre
 
 For sound, select a video with an audio track and choose **Adjust → Unmute**. Set its volume and playback speed, preview it, then **Apply**. An audible preview mutes desktop players. **Settings → Sound** sets master volume, master mute, the output device and whether only the focused display plays sound. Reel can mix with other applications, lower its volume to 20%, or mute while another PipeWire playback stream is active. Silent open streams may also trigger this. A missing output device falls back to the system default.
 
+**Music only on an empty desktop:** in **Settings → Sound**, choose **Mute** under **When a window is visible on the wallpaper's display**. Even a small floating window counts. Switch to an empty workspace or close the last window to restore sound. Other displays and gallery previews are unaffected by this rule. **Keep playing** is the default. If both audio rules apply, the quieter one wins.
+
+**Save power while working:** enable **Settings → Playback → Pause when any window is visible** to stop motion, sound and playlist rotation on that display instead. This works in every profile. Fullscreen, coverage, lock, idle and battery rules still apply independently.
+
+## Display and app rules
+
+- In **Settings → Display**, select a monitor to override the global playback profile. **Custom** uses the limits configured in Playback. Choose **Use global** to follow future profile changes. Display preferences are saved by connector name.
+- Pick **Crossfade**, **Through black** or **Instant** for transitions between playing native wallpapers. The shell's reduced-motion setting disables fades. **Shuffle playlist** under the gallery preview picks a different playable item when possible.
+- **Pulse with sound** adds a brightness pulse to images and videos. It can produce flashes. This opt-in effect reads peak levels from the default PipeWire output, not microphone input. The monitor stops when no active wallpaper needs it.
+- **App rules** apply to all displays. Type an exact Hyprland class or cycle through open apps. Select **Pause**, **Mute** or **Keep playing**, then **Save rule**. Click the saved action to change it. A rule replaces the visible-window setting for that app only. Other visible windows still count; pause takes priority over mute. Fullscreen and power rules remain independent.
+- The inspector shows why playback is paused or muted. Volume changes fade over 220 ms when animations are enabled. Pausing or locking stops audio immediately.
+
+## System
+
+**Settings → System** samples the shared shell process every two seconds while the tab is open. CPU uses one core as 100%. Memory is RSS; VRAM and video engine activity depend on the driver's DRM counters. Video FPS counts frames delivered to Qt, not physical screen refreshes. Direct, remuxed and converted describe preparation, not the decoder.
+
+**Clear unused cache** removes generated media and metadata except revisions requested by active players and gallery jobs. Originals and preferences are never cleared. **Expire after 30 days** optionally prunes old entries at library worker startup. The existing 2 GiB size target still applies. Use **Rescan library** or **F5** after reconnecting a drive or resolving an error. Reel refreshes the monitor state after unlock and display changes.
+
+<p align="center">
+  <a href="assets/display.png"><img src="assets/display.png" width="36%" alt="Display profiles, transitions and app rules"></a>
+  <a href="assets/system.png"><img src="assets/system.png" width="36%" alt="Shell resource measurements and media cache"></a>
+</p>
+
 ## Controls
+
+Right-click the bar icon to pause or resume all desktop wallpapers for this shell session, or use **Settings → Playback**. Middle-click toggles the saved master mute, including previews. For keybindings, use `omarchy-shell foxems.wallpaper-reel togglePause`, `omarchy-shell foxems.wallpaper-reel toggleMute` or `omarchy-shell foxems.wallpaper-reel next` (focused display).
 
 | Key | Action |
 | --- | --- |
@@ -112,6 +139,8 @@ For sound, select a video with an audio track and choose **Adjust → Unmute**. 
 | Enter | Leave search, open compact details or apply the ready selection |
 | Space | Play or stop the selected clip preview |
 | F / P | Toggle favorite / membership in the current display's playlist |
+| M / K / N | Master mute / pause all wallpapers / advance selected display |
+| F5 | Rescan and retry failed media |
 | Tab / Shift+Tab | Move through controls; Enter or Space activates a focused button |
 | F1 / Esc | Settings and shortcuts / back, clear search or close |
 
@@ -151,7 +180,7 @@ Workshop discovery is local. **Browse Workshop** is an explicit browser handoff.
 
 **Settings → Workshop** checks for [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine#-common-options) in `/usr/bin` or `/usr/local/bin` and the official `steamapps/common/wallpaper_engine/assets` directory in a registered Steam library. Install these separately, rescan, and enable **Allow trusted scenes** only if you trust the renderer and the selected project.
 
-Choose a scene, set scaling, FPS and any supported project toggles or sliders, then choose **Apply scene** or pin it. Applying authorizes that project revision. Reapply after a project update. The renderer runs separately on each active display. It exits when paused, and restarts when playback resumes. Scenes are silent, use a maximum of 60 FPS and depend on backend compatibility. Web and application projects remain blocked. See the [isolation details](NOTICES.md).
+Choose a scene, set scaling, FPS and any supported project toggles, sliders or numeric choices, then choose **Apply scene** or pin it. **Reset scene controls** clears draft property overrides. Applying authorizes that project revision. Reapply after a project update. The renderer runs separately on each active display. It exits when paused, and restarts when playback resumes. Scenes are silent, use a maximum of 60 FPS and depend on backend compatibility. Web and application projects remain blocked. See the [isolation details](NOTICES.md).
 
 <a href="assets/workshop.png"><img src="assets/workshop.png" width="38%" alt="Workshop discovery, dependency checks and scene permissions"></a>
 
