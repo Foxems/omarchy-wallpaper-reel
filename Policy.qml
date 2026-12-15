@@ -17,6 +17,21 @@ ColumnLayout {
     manager.save({custom:options})
   }
   Label { text: panel.tr.t("performanceTitle"); font.bold: true }
+  Flow {
+    Layout.fillWidth: true
+    spacing: Style.space(4)
+    Action {
+      filled: true
+      selected: panel.manager.manualPause
+      label: panel.tr.t(selected ? "resumeAll" : "pauseAll")
+      onTriggered: panel.manager.manualPause = !selected
+    }
+    Action {
+      label: (selected ? "  " : "")+panel.tr.t("windowPause")
+      selected: panel.prefs.pauseOnWindow === true
+      onTriggered: panel.manager.save({pauseOnWindow:!selected})
+    }
+  }
   Action {
     label: (selected ? "  " : "")+panel.tr.t("autoplay")
     selected: panel.prefs.autoplay !== false

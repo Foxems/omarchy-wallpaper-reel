@@ -53,6 +53,16 @@ ColumnLayout {
         }
       }
     }
+    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: panel.tr.t("timeHelp") }
+    RowLayout {
+      RuleInput { id: time; maximumLength: 5; placeholderText: "HH:MM" }
+      Action {
+        filled: true
+        enabled: panel.available && Model.clockSlot.test("at:"+time.text)
+        label: panel.tr.t("timePin")
+        onTriggered: panel.host.pin("at:"+time.text)
+      }
+    }
     Action {
       label: panel.tr.t("schedule")
       onTriggered: { panel.host.section = "schedule"; panel.host.settings = true }
@@ -65,7 +75,7 @@ ColumnLayout {
         Label {
           Layout.fillWidth: true
           text: (modelData.startsWith("ws:") ? panel.tr.t("ruleTitle").arg(modelData.slice(3))
-                : panel.tr.t("slotTitle").arg(panel.tr.t(modelData))).arg(
+                : panel.tr.t("slotTitle").arg(modelData.startsWith("at:") ? modelData.slice(3) : panel.tr.t(modelData))).arg(
                 panel.host.manager.index[panel.rules[modelData]]?.title || panel.tr.t("missing"))
         }
         Action {

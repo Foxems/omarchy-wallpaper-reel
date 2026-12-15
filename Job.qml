@@ -7,6 +7,7 @@ QtObject {
   property string mode: "play"
   property int rate: 0
   property bool normalize: false
+  property bool rebuild: false
   readonly property string key: row && (mode === "thumb" || ["motion","still"].includes(row.kind))
       ? [mode,row.uid,row.rev,rate,normalize].join(":") : ""
   property var response: null
@@ -17,6 +18,7 @@ QtObject {
     onTriggered: if (job.manager) Qt.callLater(job.manager.pump)
   }
   onKeyChanged: {
+    rebuild = false
     response = null
     // Coalesce arrow-key scrubbing. A deliberate Play or Apply starts immediately.
     if (mode === "inspect" && key) delay.restart()

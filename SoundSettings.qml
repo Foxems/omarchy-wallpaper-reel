@@ -38,8 +38,9 @@ ColumnLayout {
       onTriggered: panel.save({focus:!selected})
     }
   }
-  Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: panel.tr.t("otherAudio") }
-  Flow {
+  component AudioRule: Flow {
+    id: rule
+    required property string setting
     Layout.fillWidth: true
     spacing: Style.space(4)
     Repeater {
@@ -47,11 +48,15 @@ ColumnLayout {
       Action {
         required property string modelData
         label: panel.tr.t(modelData)
-        selected: panel.audio.other === modelData
-        onTriggered: panel.save({other:modelData})
+        selected: panel.audio[rule.setting] === modelData
+        onTriggered: panel.save({[rule.setting]:modelData})
       }
     }
   }
+  Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: panel.tr.t("windowAudio") }
+  AudioRule { setting: "windows" }
+  Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: panel.tr.t("otherAudio") }
+  AudioRule { setting: "other" }
   Label { Layout.fillWidth: true; text: panel.tr.t("device") }
   Action {
     Layout.fillWidth: true

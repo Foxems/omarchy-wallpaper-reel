@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtMultimedia
+import qs.Commons
 import "Model.js" as Model
 
 Item {
@@ -16,6 +17,8 @@ Item {
   readonly property string jobKey: request.key
   readonly property bool showingPoster: movie && !ready && !!poster?.url
   property bool quiet: false
+  property real gain: manager.sound.gain
+  property int limit: manager.policy.cap
   property bool paused: false
   readonly property bool movie: row?.kind === "motion"
   // A gallery probe can supply the playable source itself. The desktop
@@ -25,7 +28,17 @@ Item {
   readonly property bool directPreview: movie && loadMovie && !normalize && dimensions?.method === "direct"
   readonly property var result: directPreview ? dimensions : request.result
   readonly property bool failed: !!result?.failed || !!content.item?.failed
+  Connections {
+    target: frame.manager
+    function onRetryMedia() {
+      if (content.item?.failed && !frame.directPreview) {
+        request.rebuild = true
+        request.response = null
+      }
+    }
+  }
   readonly property bool ready: !!result?.url && !!content.item?.ready
+  readonly property real measuredFps: content.item?.fps || 0
   readonly property bool panX: Math.abs(content.width-width) > 1
   readonly property bool panY: Math.abs(content.height-height) > 1
   clip: true
@@ -40,7 +53,7 @@ Item {
     manager: frame.manager
     row: frame.directPreview || (frame.movie && !frame.loadMovie) ? null : frame.row
     normalize: frame.normalize
-    rate: frame.movie ? Model.rate(frame.options,frame.manager.policy.cap) : 0
+    rate: frame.movie ? Model.rate(frame.options,frame.limit) : 0
   }
   Rectangle { anchors.fill: parent; color: "black"; visible: frame.ready || frame.showingPoster }
   Image {
@@ -82,6 +95,25 @@ Item {
     id: moving
     VideoOutput {
       id: output
+      property int frames: 0
+      property real fps: 0
+      property double since: 0
+      Connections {
+        target: frame.manager.measuring && !frame.paused ? output.videoSink : null
+        function onVideoFrameChanged() { output.frames++ }
+      }
+      Timer {
+        interval: 1000
+        repeat: true
+        running: frame.manager.measuring && !frame.paused
+        onRunningChanged: { output.frames = 0; output.since = Date.now(); output.fps = 0 }
+        onTriggered: {
+          const now = Date.now()
+          output.fps = output.frames*1000/Math.max(1,now-output.since)
+          output.since = now
+          output.frames = 0
+        }
+      }
       fillMode: VideoOutput.Stretch
       // Metadata alone does not mean that Qt has presented a frame.
       readonly property bool ready: sourceRect.width > 0 && player.hasVideo && !failed
@@ -96,8 +128,9 @@ Item {
         videoOutput: output
         loops: MediaPlayer.Infinite
         playbackRate: frame.options.speed/100
-        readonly property bool wantsAudio: !!frame.result?.audio && !frame.options.muted && !frame.quiet &&
-            !frame.manager.prefs.audio.mute && frame.options.volume > 0 && frame.manager.prefs.audio.master > 0
+        property real level: frame.options.muted || frame.quiet || frame.paused ? 0 : frame.options.volume/100 * frame.gain
+        Behavior on level { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
+        readonly property bool wantsAudio: !!frame.result?.audio && level > 0
         function syncTrack() {
           if (!audioTracks.length) return
           const track = wantsAudio ? 0 : -1
@@ -106,8 +139,8 @@ Item {
         onWantsAudioChanged: syncTrack()
         audioOutput: AudioOutput {
           device: frame.manager.sound.device
-          muted: frame.options.muted || frame.paused || frame.quiet || !frame.manager.sound.gain
-          volume: frame.options.volume/100 * frame.manager.sound.gain
+          muted: frame.paused || !player.wantsAudio
+          volume: player.level
         }
         onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia) {
           syncTrack()

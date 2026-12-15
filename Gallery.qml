@@ -84,7 +84,8 @@ Rectangle {
   readonly property bool canUse: view.movie ? !!details?.width && !view.failed : view.ready
   readonly property bool converting: !!manager.progress && manager.progress.progress === view.jobKey
   readonly property bool loadingMovie: view.movie && requested && !view.ready && !view.failed
-  readonly property bool previewAudio: preview && !sampling && !view.paused && view.ready && !!view.result?.audio && !draft.muted
+  readonly property bool previewAudio: preview && !sampling && !view.paused && view.ready &&
+      !!view.result?.audio && !draft.muted && draft.volume > 0
   property alias automatic: automatic
   function showAssignments() {
     scroll.contentY = Math.max(0,Math.min(automatic.y,scroll.contentHeight-scroll.height))
@@ -124,6 +125,10 @@ Rectangle {
   }
   function pin(slot) {
     if (!commit.enabled || !slot) return
+    if (!config.rules?.[slot] && Object.keys(config.rules || {}).length >= 256) {
+      manager.problem = "ruleLimit"
+      return
+    }
     chosen = uid
     manager.assign(target,slot,uid,draft)
   }
@@ -152,10 +157,14 @@ Rectangle {
     else if (key === Qt.Key_F && event.modifiers & Qt.ControlModifier) {
       detail = false; settings = false; search.forceActiveFocus()
     } else if (key === Qt.Key_F1) settings = !settings
+    else if (key === Qt.Key_F5) manager.retry()
     else if (settings) return
     else if (key === Qt.Key_Down) select(i+grid.columns)
     else if (key === Qt.Key_Up) select(i-grid.columns)
     else if (search.activeFocus) return
+    else if (key === Qt.Key_M) { if (!event.isAutoRepeat) manager.toggleMute() }
+    else if (key === Qt.Key_N) { if (!event.isAutoRepeat) manager.advance(target) }
+    else if (key === Qt.Key_K) { if (!event.isAutoRepeat) manager.manualPause = !manager.manualPause }
     else if (key === Qt.Key_Left) select(i-1)
     else if (key === Qt.Key_Right) select(i+1)
     else if (key === Qt.Key_F) star()
@@ -453,7 +462,8 @@ Rectangle {
                 width: parent.width-gallery.gap*2
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
-                text: gallery.tr.t(gallery.scene ? "noPreview" : gallery.selected?.kind === "unsupported" ? "blocked" : view.failed ? "broken" : "preparing")
+                text: gallery.tr.t(gallery.scene ? "noPreview" : gallery.selected?.kind === "unsupported" ? "blocked" :
+                    view.failed ? view.result?.reason || "broken" : "preparing")
               }
               Action {
                 visible: view.movie && gallery.canUse && !gallery.loadingMovie
@@ -470,7 +480,7 @@ Rectangle {
               Layout.fillWidth: true
               wrapMode: Text.Wrap
               visible: view.movie && (gallery.loadingMovie || view.failed || !!inspection.result?.failed)
-              text: view.failed || inspection.result?.failed ? gallery.tr.t("broken")
+              text: view.failed || inspection.result?.failed ? gallery.tr.t(view.result?.reason || inspection.result?.reason || "broken")
                   : gallery.converting ? gallery.tr.t("converting").arg(Commons.I18n.formatNumber(gallery.manager.progress.percent))
                   : gallery.tr.t("starting")
             }
@@ -568,6 +578,12 @@ Rectangle {
                 }
               }
             }
+            Action {
+              visible: gallery.config.queue.length > 1
+              selected: !!gallery.config.shuffle
+              label: gallery.tr.t("shuffle")
+              onTriggered: gallery.manager.setOutput(gallery.target,{shuffle:!selected})
+            }
             Caption {
               Layout.fillWidth: true
               wrapMode: Text.Wrap
@@ -581,12 +597,27 @@ Rectangle {
             }
           }
         }
+        RowLayout {
+          visible: !!status.reason || !!gallery.desktop?.failed || (!!gallery.current && !gallery.active)
+          Label {
+            id: status
+            Layout.fillWidth: true
+            readonly property string reason: gallery.desktop?.pauseReason || gallery.desktop?.soundReason || ""
+            text: reason ? gallery.tr.t(reason) : ""
+          }
+          Action {
+            visible: !!gallery.desktop?.failed || !gallery.active
+            label: gallery.tr.t("retry")
+            onTriggered: gallery.manager.retry()
+          }
+        }
         Caption {
           Layout.fillWidth: true
+          wrapMode: gallery.desktop?.failed ? Text.Wrap : Text.NoWrap
           text: !gallery.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
               : gallery.manager.progress && gallery.manager.progress.progress.split(":")[1] === gallery.current
                   ? gallery.tr.t("converting").arg(Commons.I18n.formatNumber(gallery.manager.progress.percent))
-              : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t(gallery.active.kind === "scene" ? "sceneFailed" : "broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
+              : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t(gallery.desktop.error) : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
               : gallery.tr.t("active")+": "+gallery.active.title
         }
         RowLayout {
@@ -624,7 +655,7 @@ Rectangle {
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
-            model: ["playback","sound","schedule","steam","keysTab"]
+            model: ["playback","display","sound","schedule","steam","systemTab","keysTab"]
             Action {
               required property string modelData
               label: gallery.tr.t(modelData)
@@ -635,6 +666,8 @@ Rectangle {
         }
         Line {}
         Policy { visible: gallery.section === "playback"; Layout.fillWidth: true; manager: gallery.manager }
+        DisplaySettings { visible: gallery.section === "display"; Layout.fillWidth: true; host: gallery }
+        SystemSettings { visible: gallery.section === "systemTab"; Layout.fillWidth: true; manager: gallery.manager }
         LocationSettings { visible: gallery.section === "schedule"; Layout.fillWidth: true; manager: gallery.manager }
         SoundSettings { visible: gallery.section === "sound"; Layout.fillWidth: true; manager: gallery.manager }
         Action {
@@ -696,11 +729,16 @@ Rectangle {
             onTriggered: gallery.manager.save({scenes:!selected})
           }
         }
-        Action { visible: gallery.narrow; label: gallery.tr.t("browse"); onTriggered: gallery.workshop() }
-        Action { visible: gallery.narrow; label: gallery.tr.t("folder"); onTriggered: gallery.manager.send({folder:true}) }
         Line {}
         Label { visible: gallery.section === "keysTab"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("keys"); lineHeight: 1.6 }
-        Action { label: gallery.tr.t("back"); filled: true; onTriggered: gallery.settings = false }
+        Label { visible: gallery.section === "keysTab"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("moreKeys"); lineHeight: 1.6 }
+        Flow {
+          Layout.fillWidth: true
+          spacing: Style.space(4)
+          Action { label: gallery.tr.t("back"); filled: true; onTriggered: gallery.settings = false }
+          Action { visible: gallery.narrow; label: gallery.tr.t("browse"); onTriggered: gallery.workshop() }
+          Action { visible: gallery.narrow; label: gallery.tr.t("folder"); onTriggered: gallery.manager.send({folder:true}) }
+        }
       }
     }
   }

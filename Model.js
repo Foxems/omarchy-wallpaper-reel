@@ -1,6 +1,9 @@
 const periods = ["sunrise","day","sunset","night"]
 const skies = ["clear","cloud","rain","snow","storm"]
 const variants = periods.concat(["light","dark"],skies)
+const clockSlot = /^at:([01]\d|2[0-3]):[0-5]\d$/
+const appModes = ["pauseApp","muteApp","allowApp"]
+const transitions = ["crossfade","blackFade","instant"]
 
 // A zero cap preserves the clip's original frame rate.
 const profiles = {
@@ -12,7 +15,7 @@ const profiles = {
 const defaults = {fit:"cover", zoom:100, x:50, y:50, brightness:0, saturation:0,
                   speed:100, fps:0, volume:25, muted:true}
 
-const audioDefaults = {master:100, mute:false, focus:true, other:"silence", device:""}
+const audioDefaults = {master:100, mute:false, focus:true, other:"silence", windows:"mix", device:""}
 
 function initial() {
   return {version:1, audio:audioDefaults, profile:"balanced", custom:profiles.balanced, steam:false, saver:true, stars:[], styles:{}, outputs:{}}
@@ -39,7 +42,10 @@ function validate(s) {
   for (const o of Object.values(s.outputs)) {
     if (o.rules !== undefined && (!o.rules || typeof o.rules !== "object" || Array.isArray(o.rules) ||
         Object.keys(o.rules).length > 256 || Object.entries(o.rules).some(([k,v]) =>
-          (!variants.includes(k) && !/^ws:[^\x00-\x1f]{1,96}$/.test(k)) || !id(v)))) throw Error("assignment")
+          (!variants.includes(k) && !clockSlot.test(k) && !/^ws:[^\x00-\x1f]{1,96}$/.test(k)) || !id(v)))) throw Error("assignment")
+    if ((o.profile !== undefined && !["global","eco","balanced","performance","custom"].includes(o.profile)) ||
+        (o.transition !== undefined && !transitions.includes(o.transition)) ||
+        [o.shuffle,o.reactive].some(v => v !== undefined && typeof v !== "boolean")) throw Error("display options")
     if (!(o.current === "" || id(o.current)) || !list(o.queue) || ![0,1,5,15,30,60].includes(o.minutes))
       throw Error("display")
   }
@@ -49,12 +55,19 @@ function validate(s) {
       ![0,15,24,30,60].includes(s.custom?.cap) || ![0,60,300,900].includes(s.custom.idle) ||
       typeof s.custom.cover !== "boolean" || typeof s.custom.release !== "boolean") throw Error("profile")
   if (s.audio === undefined) s = Object.assign({audio:audioDefaults},s)
+  if (s.audio && s.audio.windows === undefined)
+    s = Object.assign({},s,{audio:Object.assign({windows:"mix"},s.audio)})
   const a = s.audio
   if (!Number.isInteger(a?.master) || a.master < 0 || a.master > 100 ||
       typeof a.focus !== "boolean" || typeof a.mute !== "boolean" ||
       !["mix","duck","silence"].includes(a.other) ||
+      !["mix","duck","silence"].includes(a.windows) ||
       typeof a.device !== "string" || a.device.length > 512) throw Error("audio")
+  if (s.pauseOnWindow !== undefined && typeof s.pauseOnWindow !== "boolean") throw Error("pauseOnWindow")
+  if (s.apps !== undefined && (!Array.isArray(s.apps) || s.apps.length > 64 ||
+      s.apps.some(a => !validApp(a?.name) || !appModes.includes(a.mode)))) throw Error("apps")
   if (s.autoplay !== undefined && typeof s.autoplay !== "boolean") throw Error("autoplay")
+  if (s.autoClean !== undefined && typeof s.autoClean !== "boolean") throw Error("cache")
   if (s.gpu !== undefined && typeof s.gpu !== "boolean") throw Error("GPU")
   if (s.scenes !== undefined && typeof s.scenes !== "boolean") throw Error("renderer")
   if (s.location != null && (!Number.isFinite(s.location.lat) || Math.abs(s.location.lat)>90 ||
@@ -74,11 +87,56 @@ function playable(row, prefs) {
 
 function next(output, index, prefs) {
   const q = output.queue.filter(id => playable(index[id],prefs))
+  if (output.shuffle && q.length > 1) {
+    const choices = q.filter(id => id !== output.current)
+    if (choices.length) return choices[Math.floor(Math.random()*choices.length)]
+  }
   return q.length ? q[(q.indexOf(output.current)+1)%q.length] : ""
 }
 
-function policy(s) {
-  return s.profile === "custom" ? s.custom : profiles[s.profile]
+function policy(s, override) {
+  const profile = override && override !== "global" ? override : s.profile
+  return profile === "custom" ? s.custom : profiles[profile]
+}
+
+function validApp(name) {
+  return typeof name === "string" && /^[^\x00-\x1f]{1,128}$/.test(name) && !!name.trim()
+}
+
+function windowRules(clients, apps) {
+  let pause = false, mute = false, normal = false
+  for (const c of clients) {
+    const mode = apps?.find(a => a.name === c.class || a.name === c.initialClass)?.mode
+    if (mode === "pauseApp") pause = true
+    else if (mode === "muteApp") mute = true
+    else if (mode !== "allowApp") normal = true
+  }
+  return {pause,mute,normal}
+}
+
+function scheduled(rules, now) {
+  const slots = Object.keys(rules || {}).filter(k => clockSlot.test(k)).sort()
+  if (!slots.length) return []
+  const d = new Date(now)
+  const time = "at:"+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)
+  const i = slots.findIndex(k => k > time)
+  return slots.slice(0,i < 0 ? slots.length : i).reverse().concat(i < 0 ? [] : slots.slice(i).reverse())
+}
+
+function visibleClient(t, monitor) {
+  const c = t?.lastIpcObject
+  if (!c?.mapped || c.hidden || !monitor) return false
+  if (c.pinned) return c.monitor === monitor.id
+  const ws = t.workspace
+  return !!ws && (ws.id === monitor.activeWorkspace?.id ||
+      (!!ws.name && ws.name === monitor.lastIpcObject?.specialWorkspace?.name))
+}
+
+function audioGain(settings, competing, windowOpen) {
+  if (settings.mute) return 0
+  const level = mode => mode === "silence" ? 0 : mode === "duck" ? 0.2 : 1
+  return settings.master / 100 * Math.min(competing ? level(settings.other) : 1,
+      windowOpen ? level(settings.windows) : 1)
 }
 
 function rate(style, limit) {

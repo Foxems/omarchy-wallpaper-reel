@@ -21,17 +21,14 @@ Item {
   readonly property var prefs: file.custom || Model.initial()
   readonly property bool applied: Object.values(prefs.outputs).some(Model.assigned)
   readonly property var policy: Model.policy(prefs)
-  IdleMonitor {
-    id: idle
-    enabled: reel.tracksWindows && reel.policy.idle > 0
-    timeout: Math.max(1,reel.policy.idle)
-    respectInhibitors: false
-  }
-  readonly property bool paused: (idle.enabled && idle.isIdle) || locked || (prefs.saver && UPower.onBattery)
+  property bool manualPause: false
+  readonly property string pauseReason: locked ? "locked" : manualPause ? "manualPause" :
+      prefs.saver && UPower.onBattery ? "batteryPause" : ""
   property alias conditions: context
   Conditions {
     id: context
     location: reel.prefs.location || null
+    clockNeeded: Object.values(reel.prefs.outputs).some(o => Object.keys(o.rules || {}).some(k => k.startsWith("at:")))
     needed: reel.opened || Object.values(reel.prefs.outputs).some(o =>
         Object.keys(o.rules || {}).some(k => Model.periods.includes(k) || Model.skies.includes(k)))
   }
@@ -40,7 +37,8 @@ Item {
   Sound {
     id: soundPolicy
     settings: reel.prefs.audio
-    listening: !settings.mute && (reel.gallery?.previewAudio === true || reel.layers.some(d => d.audible))
+    listening: !settings.mute && settings.master > 0 && (reel.gallery?.previewAudio === true || reel.layers.some(d => d.audible))
+    reactive: reel.layers.some(d => d.reactive)
   }
   property var rows: []
   property var index: ({})
@@ -51,14 +49,29 @@ Item {
   property var jobs: []
   property var busy: ({})
   property var progress: null
+  property double cacheBytes: -1
+  readonly property bool measuring: gallery?.settings === true && gallery.section === "systemTab"
+  onMeasuringChanged: if (measuring && !loading) cache("size")
+  function cache(mode) {
+    if (!worker.running) return
+    const keep = jobs.filter(j => j?.key).map(j => j.row.rev)
+    send({cache:mode,keep})
+  }
+  signal retryMedia()
   property var displays: Quickshell.screens
   property alias strings: catalog
   readonly property var gallery: overlay.item?.content
   readonly property var layers: outputs.instances
   readonly property bool tracksWindows: layers.some(d => d.needsVisibility)
+  readonly property bool tracksCoverage: layers.some(d => d.needsVisibility && d.policy.cover)
+  readonly property var appNames: gallery?.settings && gallery.section === "display" ? Array.from(new Set(Hyprland.toplevels.values
+      .map(t => t.lastIpcObject?.class).filter(Model.validApp))).sort() : []
   readonly property string error: file.failed ? "stateError" : problem
   readonly property bool ready: file.ready
-  onLockedChanged: if (locked) opened = false
+  onLockedChanged: {
+    if (locked) opened = false
+    else if (ready && applied) hotplug.restart()
+  }
   onOpenedChanged: {
     if (opened && ready) refresh()
     else if (!opened) retire.restart()
@@ -84,8 +97,12 @@ Item {
   ShellIpc {
     target: "foxems.wallpaper-reel"
     function open(): void { if (!reel.locked) reel.opened = true }
+    function togglePause(): void { reel.manualPause = !reel.manualPause }
+    function toggleMute(): void { reel.toggleMute() }
+    function next(): void { reel.advance(Hyprland.focusedMonitor?.name || reel.displays[0]?.name) }
     function restore(): void { reel.restore() }
   }
+  function toggleMute() { save({audio:Object.assign({},prefs.audio,{mute:!prefs.audio.mute})}) }
   Translations { id: catalog; directory: Qt.resolvedUrl("i18n") }
   StateFile {
     id: file
@@ -118,7 +135,7 @@ Item {
   }
   function restore() {
     const outputs = Object.assign({}, prefs.outputs)
-    for (const name in outputs) outputs[name] = {queue:outputs[name].queue, current:"", minutes:0}
+    for (const name in outputs) outputs[name] = Object.assign({},outputs[name],{current:"", minutes:0,rules:{}})
     save({outputs})
   }
   function advance(name) {
@@ -141,7 +158,12 @@ Item {
     if (file.failed) {
       if (file.ready) file.flush()
       else { file.failed = false; file.reload() }
-    } else refresh()
+    } else {
+      for (const j of jobs) if (j?.result?.failed) j.response = null
+      retryMedia()
+      sceneRetry++
+      refresh()
+    }
   }
   // One pending request per lane; discarded delegates never accumulate work.
   function pump() {
@@ -155,13 +177,18 @@ Item {
     for (const j of poster?.key && !poster.result ? [poster].concat(jobs) : jobs) {
       if (!j || !j.key || j.result || j.waiting || busy[j.mode]) continue
       busy[j.mode] = j.key
-      send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, gpu:prefs.gpu === true, normalize:j.normalize, key:j.key})
+      send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, gpu:prefs.gpu === true,
+            normalize:j.normalize, rebuild:j.rebuild, key:j.key})
+      j.rebuild = false
     }
   }
   function accept(m) {
+    if (m.cacheBytes !== undefined) cacheBytes = m.cacheBytes
     if (m.error) { problem = m.error; loading = false }
     if (m.folder && Qt.openUrlExternally(m.folder)) opened = false
     if (m.rows) {
+      healthy.restart()
+      if (measuring) cache("size")
       engine = m.engine || ""
       workshopStatus = m.workshop || ""
       const map = {}
@@ -183,16 +210,34 @@ Item {
     if (!opened) retire.restart()
     Qt.callLater(pump)
   }
+  property int restartAttempts: 0
+  Timer { id: healthy; interval: 30000; onTriggered: reel.restartAttempts = 0 }
+  Timer {
+    id: recovery
+    interval: 1000 * (reel.restartAttempts+1)
+    onTriggered: if (reel.needed && !worker.running) {
+      reel.restartAttempts++
+      reel.start()
+    }
+  }
   Process {
     id: worker
     stdinEnabled: true
     command: ["python3","-I","-B",decodeURIComponent(String(Qt.resolvedUrl("library.py")).slice(7))]
-    onStarted: reel.refresh()
+    onStarted: {
+      reel.refresh()
+      if (reel.prefs.autoClean) reel.cache("old")
+    }
     stdout: SplitParser { onRead: line => reel.accept(JSON.parse(line)) }
     onExited: {
+      healthy.stop()
       reel.busy = ({})
       reel.progress = null
-      if (reel.needed && !running) { reel.loading = false; reel.problem = "workerError" }
+      if (reel.needed && !running) {
+        reel.loading = false
+        reel.problem = "workerError"
+        if (reel.restartAttempts < 3) recovery.restart()
+      }
     }
   }
   Timer {
@@ -204,13 +249,27 @@ Item {
     target: reel.tracksWindows ? Hyprland : null
     function onRawEvent(event) {
       if (!reel.applied) return
-      if (reel.policy.cover && ["openwindow","closewindow","movewindow","changefloatingmode","workspace","activewindowv2","resizewindow"].includes(event.name))
+      const windows = reel.prefs.pauseOnWindow || reel.prefs.audio.windows !== "mix" || reel.prefs.apps?.length
+      if ((reel.tracksCoverage || windows) && ["openwindow","closewindow","movewindow","changefloatingmode","workspace","activewindowv2","pin","activespecial","togglegroup","moveintogroup","moveoutofgroup"].includes(event.name))
         geometry.restart()
+      if (reel.tracksCoverage && event.name === "resizewindow") geometry.restart()
       if (event.name === "fullscreen") {
         Hyprland.refreshWorkspaces()
         Hyprland.refreshToplevels()
       }
-      if (event.name === "dpms") Hyprland.refreshMonitors()
+      if (event.name === "dpms" || event.name === "activespecial") Hyprland.refreshMonitors()
+      if (event.name === "dpms") context.now = Date.now()
+    }
+  }
+  onDisplaysChanged: if (ready && applied) hotplug.restart()
+  Timer {
+    id: hotplug
+    interval: 450
+    onTriggered: {
+      context.now = Date.now()
+      Hyprland.refreshMonitors()
+      Hyprland.refreshToplevels()
+      if (reel.applied && !reel.loading) reel.retry()
     }
   }
   Variants {

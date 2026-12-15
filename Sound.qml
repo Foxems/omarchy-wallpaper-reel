@@ -2,11 +2,19 @@ import QtQuick
 import QtMultimedia
 import Quickshell
 import Quickshell.Services.Pipewire
+import "Model.js" as Model
 
 Item {
   id: sound
   required property var settings
   required property bool listening
+  required property bool reactive
+  readonly property real peak: meter.peak
+  PwNodePeakMonitor {
+    id: meter
+    node: sound.reactive ? Pipewire.defaultAudioSink : null
+    enabled: !!node
+  }
   readonly property var devices: media.audioOutputs
   readonly property var device: devices.find(d => d.description === settings.device) || media.defaultAudioOutput
   MediaDevices { id: media }
@@ -28,6 +36,6 @@ Item {
     else resume.restart()
   }
   Timer { id: resume; interval: 900; onTriggered: sound.reduced = false }
-  readonly property real gain: settings.mute ? 0 : settings.master / 100 *
-      (!reduced || settings.other === "mix" ? 1 : settings.other === "duck" ? 0.2 : 0)
+  readonly property real gain: Model.audioGain(settings,reduced,false)
+  readonly property real windowGain: Model.audioGain(settings,reduced,true)
 }

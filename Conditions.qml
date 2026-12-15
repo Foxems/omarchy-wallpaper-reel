@@ -7,6 +7,7 @@ Item {
   id: conditions
   required property var location
   required property bool needed
+  required property bool clockNeeded
   property double now: Date.now()
   property var report: null
   readonly property bool online: needed && !!location
@@ -29,10 +30,11 @@ Item {
     if (fetch.running) fetch.running = false
     if (online) update.restart()
   }
-  onNeededChanged: if (needed) now = Date.now()
+  readonly property bool ticking: needed || clockNeeded
+  onTickingChanged: if (ticking) now = Date.now()
   Timer {
     interval: 60000
-    running: conditions.needed
+    running: conditions.ticking
     repeat: true
     onTriggered: conditions.now = Date.now()
   }
