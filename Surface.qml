@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtMultimedia
+import "Model.js" as Model
 
 Item {
   id: frame
@@ -26,7 +27,7 @@ Item {
     id: request
     manager: frame.manager
     row: frame.row
-    rate: frame.movie ? Math.floor(frame.options.fps * 100 / frame.options.speed) : 0
+    rate: frame.movie ? Model.rate(frame.options,frame.manager.policy.cap) : 0
   }
   Rectangle { anchors.fill: parent; color: "black"; visible: frame.ready }
   Loader {

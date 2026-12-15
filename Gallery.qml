@@ -465,7 +465,7 @@ Rectangle {
         Caption {
           Layout.fillWidth: true
           text: !gallery.config.current ? gallery.tr.t("native") : !gallery.active ? gallery.tr.t("missing")
-              : gallery.desktop?.failed ? gallery.tr.t("broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
+              : gallery.desktop?.released ? gallery.tr.t("released") : gallery.desktop?.failed ? gallery.tr.t("broken") : !gallery.desktop?.prepared ? gallery.tr.t("preparing")
               : gallery.tr.t("active")+": "+gallery.active.title
         }
         RowLayout {
@@ -497,6 +497,7 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: gallery.gap
         Label { text: gallery.tr.t("settings"); font.bold: true; font.pixelSize: Style.font.heading }
+        Policy { Layout.fillWidth: true; manager: gallery.manager }
         Action {
           selected: gallery.manager.prefs.saver
           label: (selected ? "  " : "")+gallery.tr.t("saver")

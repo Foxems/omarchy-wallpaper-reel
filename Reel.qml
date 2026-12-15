@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Services.UPower
 import qs.Commons
@@ -19,7 +20,14 @@ Item {
   }
   readonly property var prefs: file.custom || Model.initial()
   readonly property bool applied: Object.values(prefs.outputs).some(o => o.current || o.minutes)
-  readonly property bool paused: locked || (prefs.saver && UPower.onBattery)
+  readonly property var policy: Model.policy(prefs)
+  IdleMonitor {
+    id: idle
+    enabled: reel.applied && reel.policy.idle > 0
+    timeout: Math.max(1,reel.policy.idle)
+    respectInhibitors: false
+  }
+  readonly property bool paused: (idle.enabled && idle.isIdle) || locked || (prefs.saver && UPower.onBattery)
   property var rows: []
   property var index: ({})
   property string problem: ""
@@ -135,10 +143,17 @@ Item {
       if (reel.needed && !running) { reel.loading = false; reel.problem = "workerError" }
     }
   }
+  Timer {
+    id: geometry
+    interval: 120
+    onTriggered: Hyprland.refreshToplevels()
+  }
   Connections {
     target: Hyprland
     function onRawEvent(event) {
       if (!reel.applied) return
+      if (reel.policy.cover && ["openwindow","closewindow","movewindow","changefloatingmode","workspace","activewindowv2","resizewindow"].includes(event.name))
+        geometry.restart()
       if (event.name === "fullscreen") {
         Hyprland.refreshWorkspaces()
         Hyprland.refreshToplevels()

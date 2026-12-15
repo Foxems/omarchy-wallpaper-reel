@@ -14,12 +14,18 @@ PanelWindow {
   readonly property var config: manager.output(connector)
   readonly property var row: manager.index[config.current] || null
   readonly property var monitor: Hyprland.monitorFor(outputScreen)
-  readonly property bool covered: Hyprland.toplevels.values.some(t =>
-      t.workspace && t.workspace.id === monitor?.activeWorkspace?.id && t.lastIpcObject?.fullscreen >= 2)
-  readonly property bool stopped: manager.paused || covered || monitor?.lastIpcObject?.dpmsStatus === false
+  readonly property var clients: !monitor ? [] : Hyprland.toplevels.values
+      .filter(t => t.workspace && t.workspace.id === monitor.activeWorkspace?.id)
+      .map(t => t.lastIpcObject)
+  readonly property bool fullscreen: clients.some(c => c && !c.hidden && c.fullscreen >= 2)
+  readonly property bool covered: fullscreen || (manager.policy.cover &&
+      (clients.some(c => c && !c.hidden && c.fullscreen === 1) || Model.covered(monitor?.lastIpcObject,clients)))
+  readonly property bool off: monitor?.lastIpcObject?.dpmsStatus === false
+  readonly property bool stopped: manager.paused || covered || off
+  readonly property bool released: manager.policy.release && (fullscreen || off) && row?.kind === "motion"
   readonly property bool failed: surface.failed
   readonly property bool prepared: surface.ready
-  visible: !!connector && !!row && row.kind !== "unsupported" && !surface.failed
+  visible: !released && !!connector && !!row && row.kind !== "unsupported" && !surface.failed
   color: "transparent"
   anchors { top: true; bottom: true; left: true; right: true }
   mask: Region {}
@@ -31,7 +37,7 @@ PanelWindow {
     id: surface
     anchors.fill: parent
     manager: layer.manager
-    row: layer.row
+    row: layer.released ? null : layer.row
     options: manager.prefs.styles[layer.config.current] || Model.defaults
     paused: layer.stopped
   }

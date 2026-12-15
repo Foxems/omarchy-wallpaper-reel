@@ -2,7 +2,7 @@ const defaults = {fit:"cover", zoom:100, x:50, y:50, brightness:0, saturation:0,
                   speed:100, fps:0, volume:25, muted:true}
 
 function initial() {
-  return {version:1, steam:false, saver:true, stars:[], styles:{}, outputs:{}}
+  return {version:1, profile:"balanced", custom:profiles.balanced, steam:false, saver:true, stars:[], styles:{}, outputs:{}}
 }
 
 function validate(s) {
@@ -23,6 +23,11 @@ function validate(s) {
     if (!(o.current === "" || id(o.current)) || !list(o.queue) || ![0,1,5,15,30,60].includes(o.minutes))
       throw Error("display")
   }
+  if (s.profile === undefined) s = Object.assign({profile:"balanced"},s)
+  if (s.custom === undefined) s = Object.assign({custom:profiles.balanced},s)
+  if (!["eco","balanced","performance","custom"].includes(s.profile) ||
+      ![0,15,24,30,60].includes(s.custom?.cap) || ![0,60,300,900].includes(s.custom.idle) ||
+      typeof s.custom.cover !== "boolean" || typeof s.custom.release !== "boolean") throw Error("profile")
   return s
 }
 
@@ -33,4 +38,47 @@ function toggle(list, id) {
 function next(output, index) {
   const q = output.queue.filter(id => index[id] && index[id].kind !== "unsupported")
   return q.length ? q[(q.indexOf(output.current)+1)%q.length] : ""
+}
+
+// A zero cap preserves the clip's original frame rate.
+const profiles = {
+  eco: {cap:15, idle:60, cover:true, release:true},
+  balanced: {cap:30, idle:300, cover:true, release:true},
+  performance: {cap:0, idle:0, cover:false, release:false}
+}
+
+function policy(s) {
+  return s.profile === "custom" ? s.custom : profiles[s.profile]
+}
+
+function rate(style, limit) {
+  const cap = limit && style.fps ? Math.min(limit,style.fps) : limit || style.fps
+  return Math.floor(cap * 100 / style.speed)
+}
+
+// Subtract each visible client from the usable monitor rectangle. Gaps and
+// uncovered corners must not count twice when windows overlap.
+function covered(m, clients) {
+  if (!m?.scale || !m.width || !m.height || clients.length > 128) return false
+  const [l,t,r,b] = m.reserved || [0,0,0,0]
+  const rotated = m.transform % 2 === 1
+  let gaps = [[m.x+l,m.y+t,m.x+Math.floor((rotated?m.height:m.width)/m.scale)-r,
+               m.y+Math.floor((rotated?m.width:m.height)/m.scale)-b]]
+  for (const c of clients) {
+    if (!c?.mapped || c.hidden || !c.at || !c.size) continue
+    const [x,y] = c.at, right = x+c.size[0], bottom = y+c.size[1]
+    const next = []
+    for (const [a,b,d,e] of gaps) {
+      const x1 = Math.max(a,x), y1 = Math.max(b,y), x2 = Math.min(d,right), y2 = Math.min(e,bottom)
+      if (x1 >= x2 || y1 >= y2) { next.push([a,b,d,e]); continue }
+      if (b < y1) next.push([a,b,d,y1])
+      if (y2 < e) next.push([a,y2,d,e])
+      if (a < x1) next.push([a,y1,x1,y2])
+      if (x2 < d) next.push([x2,y1,d,y2])
+    }
+    if (!next.length) return true
+    if (next.length > 512) return false
+    gaps = next
+  }
+  return false
 }
