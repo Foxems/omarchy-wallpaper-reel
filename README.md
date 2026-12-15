@@ -18,7 +18,7 @@
 
 ## Install
 
-Wallpaper Reel **0.2.0** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
+Wallpaper Reel **0.2.1** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
 
 **Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. On Omarchy, install missing packages with:
 
@@ -129,7 +129,9 @@ Use **A–Z** to switch to newest first. Favorites and playlist changes save imm
 | Scene packages | Experimental external renderer for trusted scenes. Poster previews only in the gallery. |
 | Web pages, applications, standalone scripts and unrecognized projects | Unsupported. A local poster may still be shown. |
 
-Only visible grid cells and a small buffer request still thumbnails. The inspector prepares one selection at a time. First use or changing the effective frame cap can take time: Reel decodes and normalizes media in isolation, then plays a cached copy. It never changes originals. The longest prepared edge is 3,840 pixels; inputs over 50 megapixels, reported clip durations over ten minutes, files failing preparation limits or unsupported codecs are rejected. The library is capped at 10,000 entries.
+Only visible grid cells and a small buffer request still thumbnails. Selecting a video displays the poster and checks the clip’s dimensions and audio. You can adjust it and choose **Apply** as soon as the check finishes. Only playback or applying a wallpaper needs a playable cache file. Compatible H.264 MP4s are repackaged without re-encoding the video. A lower frame cap, incompatible codec, rotation or resizing can still require conversion. Reel shows progress when duration is known.
+
+**Settings → Playback → Use VA-API for conversion** optionally gives the isolated converter GPU access. If the driver rejects the encode, Reel retries on the CPU. The setting affects new conversions. It never changes originals. The longest prepared edge is 3,840 pixels; inputs over 50 megapixels, reported clip durations over ten minutes, files failing preparation limits or unsupported codecs are rejected. The library is capped at 10,000 entries.
 
 ## Workshop
 

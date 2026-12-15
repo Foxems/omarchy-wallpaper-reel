@@ -101,5 +101,7 @@
   "appProject":"Application projects are blocked.",
   "missingMedia":"Missing or unsupported project file. Check Steam Downloads.",
   "converting":"Preparing video · %1%",
-  "starting":"Starting video…"
+  "starting":"Starting video…",
+  "gpuEncode":"Use VA-API for conversion",
+  "gpuHint":"Allow FFmpeg to use the GPU when a clip needs encoding. Falls back to CPU. Compatible MP4s skip encoding automatically."
 }

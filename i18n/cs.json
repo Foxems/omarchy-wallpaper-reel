@@ -101,5 +101,7 @@
   "appProject":"Projekty aplikací jsou blokované.",
   "missingMedia":"Soubor chybí nebo není podporován. Zkontrolujte stahování ve Steamu.",
   "converting":"Příprava videa · %1 %",
-  "starting":"Spouštím video…"
+  "starting":"Spouštím video…",
+  "gpuEncode":"Převádět pomocí VA-API",
+  "gpuHint":"Povolit FFmpegu používat GPU při převodu. Při chybě se použije CPU. Kompatibilní MP4 se nepřevádějí."
 }

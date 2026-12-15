@@ -46,6 +46,7 @@ Rectangle {
   readonly property var desktop: manager.layers.find(l => l.connector === target)
   property var draft: Model.defaults
   property bool preview: false
+  property alias posterJob: projectPoster
   property bool requested: false
   onPreviewChanged: if (preview) requested = true
   readonly property var details: view.movie ? inspection.result : view.result

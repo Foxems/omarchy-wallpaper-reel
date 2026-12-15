@@ -110,6 +110,11 @@ class Library(unittest.TestCase):
         details = lib.prepare(row,"inspect")
         self.assertEqual(details, {"audio":True,"width":320,"height":180})
         self.assertFalse(list(lib.CACHE.iterdir()))
+        bad_cover = self.home/"cover.jpg"
+        bad_cover.write_bytes(b"bad")
+        with patch.object(lib,"emit") as messages:
+            lib.render(dict(row,poster=bad_cover),dict(mode="thumb",rev=row["rev"],key="thumb",rate=0),lib.Render())
+            self.assertTrue(messages.call_args.kwargs["result"]["url"].endswith(".jpg"))
         self.assertEqual(lib.prepare(row,"play",30)["method"],"copy")
         task = lib.Render()
         task.token = "sample"
@@ -117,6 +122,25 @@ class Library(unittest.TestCase):
             self.assertEqual(lib.prepare(row,"play",15,task)["method"],"encode")
             self.assertTrue(any(c.kwargs.get("progress") == "sample" for c in messages.call_args_list))
         self.assertFalse(lib.can_copy(path,{"codec_name":"hevc"},30))
+
+    def test_gpu_fallback(self):
+        row = lib.scan(False)[lib.key(self.clip)]
+        task = lib.Render()
+        task.gpu = True
+        original = lib.isolate
+        attempts = []
+        def conversion(path, args, out, task, *, device=None):
+            if device:
+                attempts.append(device)
+                out.write(b"partial output")
+                raise subprocess.CalledProcessError(1,args)
+            return original(path,args,out,task)
+        with patch.object(lib,"isolate",side_effect=conversion), \
+                patch.object(Path,"glob",return_value=[Path("/dev/null")]):
+            result = lib.prepare(row,"play",24,task)
+        self.assertEqual(attempts,["/dev/null"])
+        self.assertEqual(result["method"],"encode")
+        self.assertEqual(next(lib.CACHE.glob("*.mp4")).read_bytes()[4:8],b"ftyp")
 
     def test_prepare(self):
         row = next(iter(lib.scan(False).values()))

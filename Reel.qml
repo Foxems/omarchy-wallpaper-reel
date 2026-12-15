@@ -138,10 +138,12 @@ Item {
       if (busy[lane] && !jobs.some(j => j && j.key === busy[lane]))
         send({cancel:busy[lane]})
     }
-    for (const j of jobs) {
+    // Put the inspector's poster ahead of off-screen grid thumbnails.
+    const poster = gallery?.posterJob
+    for (const j of poster?.key && !poster.result ? [poster].concat(jobs) : jobs) {
       if (!j || !j.key || j.result || j.waiting || busy[j.mode]) continue
       busy[j.mode] = j.key
-      send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, key:j.key})
+      send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, gpu:prefs.gpu === true, key:j.key})
     }
   }
   function accept(m) {

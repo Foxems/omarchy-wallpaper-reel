@@ -262,6 +262,7 @@ class Render:
         self.lock = threading.Lock()
         self.child = None
         self.cancelled = False
+        self.gpu = False
         self.duration = 0
         self.token = ""
 
@@ -314,7 +315,7 @@ class Render:
             return data
 
 
-def isolate(path, args, output, task):
+def isolate(path, args, output, task, *, device=None):
     # Pin one regular input. The decoder gets neither the library nor a network.
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
@@ -322,16 +323,21 @@ def isolate(path, args, output, task):
         cmd = ["bwrap", "--die-with-parent", "--unshare-all", "--new-session",
                "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
                "--symlink", "usr/lib", "/lib64", "--dev", "/dev", "--ro-bind", "/proc/self/fd/0",
-               "/input", "/usr/bin/" + args[0], "-v", "error", "-protocol_whitelist", "file",
-               "-f", FORMATS[path.suffix.lower()], "-threads", "2", "-i", "/input", *args[1:]]
-        return task.run(cmd, f, output, 180 if "libx264" in args else 12)
+               "/input"]
+        if device:
+            cmd += ["--dev-bind", device, device, "--ro-bind", "/sys", "/sys", "--proc", "/proc"]
+        cmd += ["/usr/bin/" + args[0], "-v", "error", "-protocol_whitelist", "file"]
+        if device:
+            cmd += ["-vaapi_device", device]
+        cmd += ["-f", FORMATS[path.suffix.lower()], "-threads", "2", "-i", "/input", *args[1:]]
+        return task.run(cmd, f, output, 180 if device or "libx264" in args else 12)
 
 
 def probe(path, task, movie):
     fields = ("stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,"
               "sample_aspect_ratio,channels:stream_side_data=rotation:format=duration")
-    info = json.loads(isolate(path, ["ffprobe", "-show_entries", fields,
-                                  "-of", "json"], subprocess.PIPE, task))
+    info = json.loads(isolate(path, ["ffprobe", "-show_entries", fields, "-of", "json"],
+                              subprocess.PIPE, task))
     video = next(s for s in info["streams"] if s["codec_type"] == "video")
     audio = next((s for s in info["streams"] if s["codec_type"] == "audio"), None)
     w, h = video["width"], video["height"]
@@ -384,6 +390,22 @@ def encode_movie(path, args, scale, tmp, task, video, audio, rate):
         args += ["-progress", "pipe:2", "-nostats"]
         emit(progress=task.token, percent=0)
     fps = ["-fpsmax", str(rate)] if rate else []
+    if task.gpu:
+        # Only conversion gets a render node. Probes, poster extraction and
+        # packet copies keep the original device-free sandbox.
+        for node in sorted(Path("/dev/dri").glob("renderD[0-9]*"))[:2]:
+            if not node.is_char_device():
+                continue
+            hardware = ["-c:v", "h264_vaapi", "-qp", "21", "-vf", scale + ",format=nv12,hwupload"]
+            try:
+                isolate(path, args + sound + hardware + fps + mux, tmp, task, device=str(node))
+                if tmp.tell():
+                    return "vaapi"
+            except subprocess.CalledProcessError:
+                if task.cancelled:
+                    raise
+            tmp.seek(0)
+            tmp.truncate()
     encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
               "-pix_fmt", "yuv420p", "-vf", scale]
     isolate(path, args + sound + encode + fps + mux, tmp, task)
@@ -449,7 +471,15 @@ def render(row, request, task):
         if not row or row["rev"] != request["rev"]:
             raise ValueError
         task.token = request["key"]
-        result = prepare(row, request["mode"], request["rate"], task)
+        task.gpu = request.get("gpu") is True
+        try:
+            result = prepare(row, request["mode"], request["rate"], task)
+        except (ValueError, StopIteration, OSError, subprocess.SubprocessError):
+            if (request["mode"] != "thumb" or not row["media"] or row["poster"] == row["media"]
+                    or task.cancelled):
+                raise
+            # A damaged Workshop cover should not hide a playable video.
+            result = prepare(dict(row,poster=row["media"]), "thumb", task=task)
         emit(done=request, result=result)
     except (OSError, ValueError, TypeError, OverflowError, KeyError, StopIteration, subprocess.SubprocessError):
         emit(done=request, result=None if task.cancelled else {"failed": True})

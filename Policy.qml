@@ -17,6 +17,16 @@ ColumnLayout {
     manager.save({custom:options})
   }
   Label { text: panel.tr.t("performanceTitle"); font.bold: true }
+  Action {
+    label: (selected ? "  " : "")+panel.tr.t("gpuEncode")
+    selected: panel.prefs.gpu === true
+    onTriggered: panel.manager.save({gpu:!selected})
+  }
+  Label {
+    Layout.fillWidth: true
+    wrapMode: Text.Wrap
+    text: panel.tr.t("gpuHint")
+  }
   Process {
     id: diagnostic
     property string status: ""
