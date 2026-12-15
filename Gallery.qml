@@ -47,13 +47,44 @@ Rectangle {
   property var draft: Model.defaults
   property bool preview: false
   property alias posterJob: projectPoster
-  property bool requested: false
-  onPreviewChanged: if (preview) requested = true
+  property string autoUid: ""
+  property bool sampling: false
+  readonly property bool inspectorVisible: !settings && (!narrow || detail)
+  readonly property bool requested: preview && inspectorVisible && !!inspection.result?.width
+  readonly property bool previewReady: view.movie && view.ready
+  function stopPreview() {
+    autoUid = ""
+    sampling = false
+    preview = false
+  }
+  function togglePreview() {
+    if (preview) stopPreview()
+    else {
+      autoUid = ""
+      sampling = false
+      preview = true
+    }
+  }
+  function startSample() {
+    if (!uid || autoUid !== uid || !inspectorVisible || inspection.result?.method !== "direct") return
+    autoUid = ""
+    sampling = true
+    preview = true
+  }
+  onInspectorVisibleChanged: {
+    if (!inspectorVisible) stopPreview()
+    else startSample()
+  }
+  Timer {
+    running: gallery.sampling && gallery.previewReady
+    interval: 15000
+    onTriggered: gallery.stopPreview()
+  }
   readonly property var details: view.movie ? inspection.result : view.result
   readonly property bool canUse: view.movie ? !!details?.width && !view.failed : view.ready
   readonly property bool converting: !!manager.progress && manager.progress.progress === view.jobKey
   readonly property bool loadingMovie: view.movie && requested && !view.ready && !view.failed
-  readonly property bool previewAudio: preview && !view.paused && view.ready && !!view.result?.audio && !draft.muted
+  readonly property bool previewAudio: preview && !sampling && !view.paused && view.ready && !!view.result?.audio && !draft.muted
   property alias automatic: automatic
   function showAssignments() {
     scroll.contentY = Math.max(0,Math.min(automatic.y,scroll.contentHeight-scroll.height))
@@ -66,12 +97,12 @@ Rectangle {
     const saved = manager.prefs.styles[uid] || Model.defaults
     draft = scene && saved.sceneRev !== selected.sceneRev
         ? Object.assign({},Model.defaults,{sceneRev:selected.sceneRev,values:{}}) : saved
-    preview = false
-    requested = false
+    stopPreview()
     advanced = false
   }
   onTargetChanged: chosen = ""
   function adjust(key,value) {
+    if (key === "muted" || key === "volume") sampling = false
     const next = Object.assign({}, draft)
     next[key] = value
     draft = next
@@ -85,6 +116,10 @@ Rectangle {
   function select(i) {
     if (i < 0 || i >= results.length) return
     chosen = results[i].uid
+    if (results[i].kind === "motion" && manager.prefs.autoplay !== false && !preview) {
+      autoUid = chosen
+      startSample()
+    }
     grid.positionViewAtIndex(i,GridView.Contain)
   }
   function pin(slot) {
@@ -92,7 +127,11 @@ Rectangle {
     chosen = uid
     manager.assign(target,slot,uid,draft)
   }
-  function apply() { if (commit.enabled && commit.visible) manager.apply(target,uid,draft) }
+  function apply() {
+    if (!commit.enabled || !commit.visible) return
+    manager.apply(target,uid,draft)
+    if (view.movie) stopPreview()
+  }
   function back() {
     if (settings) settings = false
     else if (detail && narrow) detail = false
@@ -121,7 +160,7 @@ Rectangle {
     else if (key === Qt.Key_Right) select(i+1)
     else if (key === Qt.Key_F) star()
     else if (key === Qt.Key_P) enqueue()
-    else if (key === Qt.Key_Space && selected?.kind === "motion") preview = !preview
+    else if (key === Qt.Key_Space && selected?.kind === "motion") togglePreview()
     else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
       if (narrow && !detail) detail = true
       else apply()
@@ -386,6 +425,7 @@ Rectangle {
                 manager: gallery.manager
                 row: view.movie ? gallery.selected : null
                 mode: "inspect"
+                onResultChanged: if (result) gallery.startSample()
               }
               Image {
                 anchors.fill: parent
@@ -404,7 +444,8 @@ Rectangle {
                 loadMovie: gallery.requested
                 poster: projectPoster.result
                 dimensions: inspection.result
-                paused: !gallery.preview || gallery.settings || (gallery.narrow && !gallery.detail)
+                paused: !gallery.requested
+                quiet: gallery.sampling
               }
               Caption {
                 anchors.centerIn: parent
@@ -422,7 +463,7 @@ Rectangle {
                 opacity: gallery.preview && !previewHover.hovered ? 0 : 1
                 color: gallery.ink.background
                 HoverHandler { id: previewHover }
-                onTriggered: gallery.preview = !gallery.preview
+                onTriggered: gallery.togglePreview()
               }
             }
             Caption {

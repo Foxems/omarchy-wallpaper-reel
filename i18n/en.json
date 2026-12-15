@@ -103,5 +103,6 @@
   "converting":"Preparing video · %1%",
   "starting":"Starting video…",
   "gpuEncode":"Use VA-API for conversion",
-  "gpuHint":"Allow FFmpeg to use the GPU when a clip needs encoding. Falls back to CPU. Compatible MP4s skip encoding automatically."
+  "gpuHint":"Allow FFmpeg to use the GPU when a clip needs encoding. Falls back to CPU. Compatible MP4s skip encoding automatically.",
+  "autoplay":"Preview selected MP4s silently for 15 s"
 }

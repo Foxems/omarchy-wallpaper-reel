@@ -143,7 +143,7 @@ Item {
     for (const j of poster?.key && !poster.result ? [poster].concat(jobs) : jobs) {
       if (!j || !j.key || j.result || j.waiting || busy[j.mode]) continue
       busy[j.mode] = j.key
-      send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, gpu:prefs.gpu === true, key:j.key})
+      send({mode:j.mode, uid:j.row.uid, rev:j.row.rev, rate:j.rate, gpu:prefs.gpu === true, normalize:j.normalize, key:j.key})
     }
   }
   function accept(m) {

@@ -1,5 +1,6 @@
 """Local catalogue and isolated media preparation. One JSON message per line."""
 from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
 import ctypes
 import hashlib
 import json
@@ -263,6 +264,7 @@ class Render:
         self.child = None
         self.cancelled = False
         self.gpu = False
+        self.normalize = False
         self.duration = 0
         self.token = ""
 
@@ -346,6 +348,7 @@ def probe(path, task, movie):
     duration = float(info.get("format", {}).get("duration", 0)) if movie else 0
     if min(w, h) <= 0 or w*h > 50000000 or not 0 <= duration <= 600:
         raise ValueError
+    video["tracks"] = len(info["streams"])
     return dict(width=w, height=h, audio=movie and bool(audio)), video, audio, duration
 
 
@@ -369,10 +372,48 @@ def can_copy(path, video, rate):
     return True
 
 
+# Cache only the small metadata record. Never cache open files or frames.
+_probes = OrderedDict()
+_probe_lock = threading.Lock()
+
+
+def movie_info(path, task):
+    signature = fingerprint(path)
+    if signature == "-":
+        raise ValueError
+    with _probe_lock:
+        if signature in _probes:
+            _probes.move_to_end(signature)
+            return _probes[signature]
+    result = probe(path, task, True)
+    if fingerprint(path) != signature:
+        raise ValueError
+    with _probe_lock:
+        _probes[signature] = result
+        if len(_probes) > 128:
+            _probes.popitem(last=False)
+    return result
+
+
+def direct_mp4(path, video, audio, duration, rate):
+    # Restrict the direct Qt path to ordinary, self-contained-looking MP4s.
+    # Require both a recognized file header and the isolated stream probe.
+    if (duration <= 0 or video["tracks"] != 1 + bool(audio) or not can_copy(path, video, rate)
+            or (audio and (audio.get("codec_name") != "aac" or audio.get("channels", 9) > 2))):
+        return False
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return False
+        header = f.read(12)
+    return (header[4:8] == b"ftyp" and 16 <= int.from_bytes(header[:4], "big") <= 4096
+            and header[8:12] in (b"isom", b"iso2", b"iso4", b"iso5", b"iso6",
+                                 b"mp41", b"mp42", b"avc1", b"M4V "))
+
+
 def encode_movie(path, args, scale, tmp, task, video, audio, rate):
     mux = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
     sound = ["-map", "0:a:0?", "-ac", "2", "-c:a", "aac"]
-    if can_copy(path, video, rate):
+    if not task.normalize and can_copy(path, video, rate):
         # Rebuild the container inside Bubblewrap. Never give Qt the source
         # path, external tracks, chapters or arbitrary attachment streams.
         copy_sound = not audio or (audio.get("codec_name") == "aac" and audio.get("channels", 9) <= 2)
@@ -419,10 +460,17 @@ def prepare(row, mode, rate=0, task=None):
         raise ValueError
     movie = mode != "thumb" and row["kind"] == "motion"
     rate = max(0, min(120, int(rate))) if movie else 0
-    stem = CACHE / f"{row['rev']}-{mode}-{rate}"
+    if movie:
+        info, video, audio, duration = movie_info(path, task)
+        if not task.normalize and direct_mp4(path, video, audio, duration, rate):
+            return dict(info, url=path.as_uri(), method="direct")
+        if mode == "inspect":
+            return info
+    variant = "normalized" if movie and task.normalize else mode
+    stem = CACHE / f"{row['rev']}-{variant}-{rate}"
     dest = stem.with_suffix(".mp4" if movie else ".jpg")
     meta = stem.with_suffix(".json")
-    if mode != "inspect" and regular(dest) and regular(meta):
+    if regular(dest) and regular(meta):
         try:
             cached = json.loads(read(meta,4096))
             if (isinstance(cached,dict) and cached.get("url") == dest.as_uri()
@@ -431,9 +479,10 @@ def prepare(row, mode, rate=0, task=None):
                 return cached
         except (ValueError, RecursionError):
             pass
-    result, video, audio, duration = probe(path, task, movie)
-    if mode == "inspect":
-        return result
+    if movie:
+        result = dict(info)
+    else:
+        result, _, _, _ = probe(path, task, False)
     result["url"] = dest.as_uri()
     edge = 480 if mode == "thumb" else 3840
     scale = f"scale=w='min(iw,{edge})':h='min(ih,{edge})':force_original_aspect_ratio=decrease:force_divisible_by=2"
@@ -472,6 +521,7 @@ def render(row, request, task):
             raise ValueError
         task.token = request["key"]
         task.gpu = request.get("gpu") is True
+        task.normalize = request.get("normalize") is True
         try:
             result = prepare(row, request["mode"], request["rate"], task)
         except (ValueError, StopIteration, OSError, subprocess.SubprocessError):
@@ -511,7 +561,7 @@ def trim_cache():
             continue
         if path.name.startswith(".render-") and time.time() - info.st_mtime > 600:
             path.unlink(missing_ok=True)
-        elif re.fullmatch(r"[0-9a-f]{32}-(thumb|play)-\d+\.(jpg|mp4)", path.name):
+        elif re.fullmatch(r"[0-9a-f]{32}-(thumb|play|normalized)-\d+\.(jpg|mp4)", path.name):
             entries.append((info.st_mtime_ns, path, info.st_size))
     size = 0
     for _, path, length in sorted(entries, reverse=True):

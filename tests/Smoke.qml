@@ -47,10 +47,12 @@ ShellRoot {
         gallery.select(1)
         break
       case 1:
-        if (!gallery.canUse || !gallery.details.audio || gallery.requested ||
+        if (!gallery.canUse || !gallery.details.audio || !gallery.sampling || !gallery.previewReady ||
             service.jobs.some(j => j.mode === "play" && j.row?.uid === gallery.uid))
           throw Error("browsing a video should only need metadata and a poster")
-        gallery.preview = true
+        gallery.togglePreview()
+        if (gallery.requested) throw Error("stop preview")
+        gallery.togglePreview()
         if (!gallery.config.current || !service.prefs.stars.length) throw Error("apply")
         gallery.enqueue()
         gallery.star()

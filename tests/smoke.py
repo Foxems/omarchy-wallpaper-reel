@@ -68,7 +68,18 @@ with tempfile.TemporaryDirectory() as d:
     work = Path(d)
     local = work / "Pictures/Wallpapers"
     local.mkdir(parents=True)
-    landscapes(local)
+    preview = os.getenv("PREVIEW")
+    if preview and preview != "fixtures":
+        # Explicit test library, read-only media. Steam and personal config stay untouched.
+        steam = work/".local/share/Steam/steamapps"
+        steam.mkdir(parents=True)
+        root = Path(preview).resolve()
+        assert (root/"steamapps/workshop/content/431960").is_dir()
+        (steam/"libraryfolders.vdf").write_text(f'"path" "{root}"\n')
+        (work/"wallpaper-reel.json").write_text(json.dumps(dict(
+            version=1, steam=True, saver=False, stars=[], styles={}, outputs={})))
+    else:
+        landscapes(local)
     theme = work / ".local/state/omarchy/current/theme"
     theme.mkdir(parents=True)
     source = Path(os.getenv("THEME", Path.home() / ".local/state/omarchy/current/theme"))
@@ -81,7 +92,7 @@ with tempfile.TemporaryDirectory() as d:
     for pattern in ("*.js", "*.py", "*.qml"):
         for f in repo.glob(pattern):
             shutil.copy(f, work/"plugin")
-    shutil.copy(repo/"tests/Smoke.qml", work/"shell.qml")
+    shutil.copy(repo/"tests"/("Preview.qml" if preview else "Smoke.qml"),work/"shell.qml")
     env = dict(os.environ, HOME=d, XDG_CONFIG_HOME=d, XDG_DATA_HOME=d, XDG_RUNTIME_DIR=d,
                XDG_CACHE_HOME=str(work/"cache"), QT_QPA_PLATFORM="wayland",
                WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="2", WLR_RENDERER=os.getenv("RENDERER","pixman"),
@@ -113,6 +124,9 @@ print(json.dumps({"current":{"time":int(time.time()),"weather_code":61}}))
                     run(work, env)
                 finally:
                     keyboard.terminate()
+            if preview:
+                assert not list((work/"cache"/"wallpaper-reel").glob("*.mp4"))
+                raise SystemExit(0)
             state = work/"wallpaper-reel.json"
             data = json.loads(state.read_text())
             assert len(data["stars"]) == 2 and not any(o["current"] for o in data["outputs"].values())

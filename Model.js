@@ -54,6 +54,7 @@ function validate(s) {
       typeof a.focus !== "boolean" || typeof a.mute !== "boolean" ||
       !["mix","duck","silence"].includes(a.other) ||
       typeof a.device !== "string" || a.device.length > 512) throw Error("audio")
+  if (s.autoplay !== undefined && typeof s.autoplay !== "boolean") throw Error("autoplay")
   if (s.gpu !== undefined && typeof s.gpu !== "boolean") throw Error("GPU")
   if (s.scenes !== undefined && typeof s.scenes !== "boolean") throw Error("renderer")
   if (s.location != null && (!Number.isFinite(s.location.lat) || Math.abs(s.location.lat)>90 ||

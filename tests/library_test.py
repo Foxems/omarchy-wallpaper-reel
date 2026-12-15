@@ -108,14 +108,19 @@ class Library(unittest.TestCase):
                         "-pix_fmt","yuv420p","-c:a","aac",path],check=True)
         row = lib.scan(False)[lib.key(path)]
         details = lib.prepare(row,"inspect")
-        self.assertEqual(details, {"audio":True,"width":320,"height":180})
+        self.assertEqual(details, {"audio":True,"width":320,"height":180,
+                                   "method":"direct","url":path.as_uri()})
         self.assertFalse(list(lib.CACHE.iterdir()))
         bad_cover = self.home/"cover.jpg"
         bad_cover.write_bytes(b"bad")
         with patch.object(lib,"emit") as messages:
             lib.render(dict(row,poster=bad_cover),dict(mode="thumb",rev=row["rev"],key="thumb",rate=0),lib.Render())
             self.assertTrue(messages.call_args.kwargs["result"]["url"].endswith(".jpg"))
-        self.assertEqual(lib.prepare(row,"play",30)["method"],"copy")
+        with patch.object(lib,"isolate",side_effect=AssertionError("unexpected subprocess")):
+            self.assertEqual(lib.prepare(row,"play",30)["method"],"direct")
+        self.assertFalse(list(lib.CACHE.glob("*.mp4")))
+        with patch.object(lib,"direct_mp4",return_value=False):
+            self.assertEqual(lib.prepare(row,"play",30)["method"],"copy")
         task = lib.Render()
         task.token = "sample"
         with patch.object(lib,"emit") as messages:

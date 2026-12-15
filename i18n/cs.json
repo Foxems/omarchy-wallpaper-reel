@@ -103,5 +103,6 @@
   "converting":"Příprava videa · %1 %",
   "starting":"Spouštím video…",
   "gpuEncode":"Převádět pomocí VA-API",
-  "gpuHint":"Povolit FFmpegu používat GPU při převodu. Při chybě se použije CPU. Kompatibilní MP4 se nepřevádějí."
+  "gpuHint":"Povolit FFmpegu používat GPU při převodu. Při chybě se použije CPU. Kompatibilní MP4 se nepřevádějí.",
+  "autoplay":"Tichý náhled vybraných MP4 na 15 s"
 }

@@ -18,6 +18,11 @@ ColumnLayout {
   }
   Label { text: panel.tr.t("performanceTitle"); font.bold: true }
   Action {
+    label: (selected ? "  " : "")+panel.tr.t("autoplay")
+    selected: panel.prefs.autoplay !== false
+    onTriggered: panel.manager.save({autoplay:!selected})
+  }
+  Action {
     label: (selected ? "  " : "")+panel.tr.t("gpuEncode")
     selected: panel.prefs.gpu === true
     onTriggered: panel.manager.save({gpu:!selected})
