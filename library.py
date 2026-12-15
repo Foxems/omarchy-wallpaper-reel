@@ -38,6 +38,7 @@ if resuming:
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 import ctypes
+import errno
 import hashlib
 from pathlib import Path
 import re
@@ -147,6 +148,14 @@ def scene_options(doc):
         kind, value = spec.get("type"), spec.get("value")
         if kind == "bool" and isinstance(value, bool):
             result.append(dict(name=name, value=value))
+        elif kind == "combo":
+            options = spec.get("options")
+            if not isinstance(options, list) or not 1 <= len(options) <= 32:
+                continue
+            choices = [o["value"] for o in options if isinstance(o, dict)
+                       and type(o.get("value")) is int and abs(o["value"]) <= 100000]
+            if type(value) is int and value in choices and len(choices) == len(options):
+                result.append(dict(name=name, value=value, choices=choices))
         elif kind == "slider":
             low, high = spec.get("min"), spec.get("max")
             if (all(type(v) in (float, int) and -100000 <= v <= 100000 for v in (low, high, value))
@@ -207,7 +216,10 @@ def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, displ
                 if name not in values:
                     continue
                 value = values[name]
-                if "low" in field:
+                if "choices" in field:
+                    if type(value) is not int or value not in field["choices"]:
+                        raise ValueError("invalid scene choice")
+                elif "low" in field:
                     if type(value) not in (int, float) or not field["low"] <= value <= field["high"]:
                         raise ValueError("slider outside project limits")
                 elif not isinstance(value, bool):
@@ -298,6 +310,7 @@ class Render:
         self.cancelled = False
         self.gpu = False
         self.normalize = False
+        self.rebuild = False
         self.duration = 0
         self.token = ""
 
@@ -368,6 +381,10 @@ def isolate(path, args, output, task, *, device=None):
         return task.run(cmd, f, output, 180 if device or "libx264" in args else 12)
 
 
+class MediaLimit(ValueError):
+    pass
+
+
 def probe(path, task, movie):
     fields = ("stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,"
               "sample_aspect_ratio,channels:stream_side_data=rotation:format=duration")
@@ -379,7 +396,9 @@ def probe(path, task, movie):
     if any(abs(side.get("rotation", 0)) in (90, 270) for side in video.get("side_data_list", [])):
         w, h = h, w
     duration = float(info.get("format", {}).get("duration", 0)) if movie else 0
-    if min(w, h) <= 0 or w*h > 50000000 or not 0 <= duration <= 600:
+    if w*h > 50000000 or duration > 600:
+        raise MediaLimit
+    if min(w, h) <= 0 or not 0 <= duration <= 600:
         raise ValueError
     video["tracks"] = len(info["streams"])
     return dict(width=w, height=h, audio=movie and bool(audio)), video, audio, duration
@@ -503,7 +522,7 @@ def prepare(row, mode, rate=0, task=None):
     stem = CACHE / f"{row['rev']}-{variant}-{rate}"
     dest = stem.with_suffix(".mp4" if movie else ".jpg")
     meta = stem.with_suffix(".json")
-    if regular(dest) and regular(meta):
+    if not task.rebuild and regular(dest) and regular(meta):
         try:
             cached = json.loads(read(meta,4096))
             if (isinstance(cached,dict) and cached.get("url") == dest.as_uri()
@@ -556,6 +575,7 @@ def render(row, request, task):
         task.token = request["key"]
         task.gpu = request.get("gpu") is True
         task.normalize = request.get("normalize") is True
+        task.rebuild = request.get("rebuild") is True
         try:
             result = prepare(row, request["mode"], request["rate"], task)
         except (ValueError, StopIteration, OSError, subprocess.SubprocessError):
@@ -565,8 +585,19 @@ def render(row, request, task):
             # A damaged Workshop cover should not hide a playable video.
             result = prepare(dict(row,poster=row["media"]), "thumb", task=task)
         emit(done=request, result=result)
-    except (OSError, ValueError, TypeError, OverflowError, KeyError, StopIteration, subprocess.SubprocessError):
-        emit(done=request, result=None if task.cancelled else {"failed": True})
+    except (OSError, ValueError, TypeError, OverflowError, KeyError, StopIteration, subprocess.SubprocessError) as exc:
+        reason = "broken"
+        if isinstance(exc, MediaLimit):
+            reason = "mediaLimit"
+        elif isinstance(exc, subprocess.TimeoutExpired):
+            reason = "mediaTimeout"
+        elif isinstance(exc, PermissionError):
+            reason = "mediaPermission"
+        elif isinstance(exc, FileNotFoundError):
+            reason = "toolMissing" if exc.filename == "bwrap" else "missing"
+        elif isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            reason = "cacheFull"
+        emit(done=request, result=None if task.cancelled else {"failed": True, "reason": reason})
 
 
 class Watches:
@@ -593,22 +624,35 @@ class Watches:
         self.filters.setdefault(self.paths[path], set()).add(name)
 
 
-def trim_cache():
-    entries = []
+def trim_cache(mode="limit", keep=()):
+    # Treat a playable file and its metadata as one LRU entry.
+    entries = {}
+    now = time.time()
     for path in CACHE.iterdir():
         info = regular(path)
         if not info:
             continue
-        if path.name.startswith(".render-") and time.time() - info.st_mtime > 600:
+        if mode == "limit" and path.name.startswith(".render-") and now - info.st_mtime > 600:
             path.unlink(missing_ok=True)
-        elif re.fullmatch(r"[0-9a-f]{32}-(thumb|play|normalized)-\d+\.(jpg|mp4)", path.name):
-            entries.append((info.st_mtime_ns, path, info.st_size))
+        elif re.fullmatch(r"[0-9a-f]{32}-(thumb|play|normalized)-\d+\.(jpg|mp4|json)", path.name):
+            entries.setdefault(path.stem, []).append((path, info.st_mtime, info.st_size))
+    def last_used(files):
+        return max(modified for _, modified, _ in files)
+
     size = 0
-    for _, path, length in sorted(entries, reverse=True):
-        size += length
-        if size > 2 * 1024**3:
-            path.unlink(missing_ok=True)
-            path.with_suffix(".json").unlink(missing_ok=True)
+    groups = entries.values()
+    if mode == "limit":
+        groups = sorted(groups, key=last_used, reverse=True)
+    for files in groups:
+        length = sum(item[2] for item in files)
+        expire = mode == "old" and now-last_used(files) > 30*86400
+        oversize = mode == "limit" and size+length > 2*1024**3
+        if (expire or oversize or mode == "clear") and files[0][0].name[:32] not in keep:
+            for path, _, _ in files:
+                path.unlink(missing_ok=True)
+        else:
+            size += length
+    return size
 
 
 def main():
@@ -665,6 +709,11 @@ def main():
                 elif "scan" in request:
                     steam = request["scan"]
                     deadline = 0
+                elif "cache" in request:
+                    try:
+                        emit(cacheBytes=trim_cache(request["cache"], set(request["keep"])))
+                    except OSError:
+                        emit(error="cacheError")
                 elif "cancel" in request:
                     for token, task in tasks.values():
                         if token == request["cancel"]:
