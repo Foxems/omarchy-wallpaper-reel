@@ -128,6 +128,23 @@ class Library(unittest.TestCase):
             self.assertTrue(any(c.kwargs.get("progress") == "sample" for c in messages.call_args_list))
         self.assertFalse(lib.can_copy(path,{"codec_name":"hevc"},30))
 
+    def test_direct_requires_matching_header_and_tracks(self):
+        path = self.home/"movie.mp4"
+        video = dict(tracks=1, codec_name="h264", pix_fmt="yuv420p", width=320, height=180)
+        path.write_bytes(b"not an mp4")
+        self.assertFalse(lib.direct_mp4(path, video, None, 1, 0))
+        path.write_bytes(b"\0\0\0\x18ftypisom" + bytes(12))
+        self.assertTrue(lib.direct_mp4(path, video, None, 1, 0))
+        video["tracks"] = 2
+        self.assertFalse(lib.direct_mp4(path, video, None, 1, 0))
+        self.assertFalse(lib.direct_mp4(path, video, dict(codec_name="opus", channels=2), 1, 0))
+        with patch.object(lib, "probe", return_value=({},video,None,1)) as probe:
+            lib.movie_info(path, lib.Render())
+            lib.movie_info(path, lib.Render())
+            path.write_bytes(b"changed")
+            lib.movie_info(path, lib.Render())
+            self.assertEqual(probe.call_count, 2)
+
     def test_gpu_fallback(self):
         row = lib.scan(False)[lib.key(self.clip)]
         task = lib.Render()
@@ -173,6 +190,14 @@ class Library(unittest.TestCase):
             reply = json.loads(p.stdout.readline())
             self.assertEqual(reply["workshop"], status)
             return len(reply["rows"])
+        def standby():
+            p.stdin.write(b'{"standby":true}\n')
+            p.stdin.flush()
+            for _ in range(100):
+                if b"--standby" in Path(f"/proc/{p.pid}/cmdline").read_bytes():
+                    return
+                time.sleep(.01)
+            self.fail("worker did not enter standby")
         with p:
             p.stdin.write(b'{"scan":true}\n')
             p.stdin.flush()
@@ -180,6 +205,7 @@ class Library(unittest.TestCase):
             apps = self.home/".local/share/Steam/steamapps"
             apps.mkdir(parents=True)
             self.assertEqual(count("engineMissing"),1)
+            standby()
             (apps/"appmanifest_42.acf").touch()
             self.assertFalse(select.select([p.stdout],[],[],.65)[0])
             (apps/"appmanifest_431960.acf").touch()
@@ -193,6 +219,23 @@ class Library(unittest.TestCase):
             self.assertEqual(count(),2)
             folder.rename(folder.with_name("disabled"))
             self.assertEqual(count("workshopEmpty"),1)
+
+    def test_wake_for_playback(self):
+        env = dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(lib.CACHE))
+        with subprocess.Popen([sys.executable,"-I",lib.__file__], env=env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+            p.stdin.write(b'{"scan":false}\n')
+            p.stdin.flush()
+            row = json.loads(p.stdout.readline())["rows"][0]
+            p.stdin.write(b'{"standby":true}\n')
+            p.stdin.flush()
+            time.sleep(.2)
+            request = dict(mode="inspect", key="check", rate=0, uid=row["uid"], rev=row["rev"])
+            p.stdin.write(json.dumps(request).encode()+b"\n")
+            p.stdin.flush()
+            self.assertIn("rows", json.loads(p.stdout.readline()))
+            self.assertTrue(select.select([p.stdout],[],[],4)[0])
+            self.assertEqual(json.loads(p.stdout.readline())["result"]["width"],320)
 
     def test_animation_and_stills(self):
         for ext in ("gif","webp","png","jpg"):

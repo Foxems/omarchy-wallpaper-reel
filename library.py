@@ -1,18 +1,49 @@
 """Local catalogue and isolated media preparation. One JSON message per line."""
+import json
+import os
+import select
+import struct
+import sys
+
+
+def changed(fd, filters):
+    events = os.read(fd, 65536)
+    pos = 0
+    while pos < len(events):
+        wd, _, _, length = struct.unpack_from("iIII", events, pos)
+        pos += 16
+        names = filters.get(wd)
+        if not length or not names or None in names or events[pos:pos+length].rstrip(b"\0") in names:
+            return True
+        pos += length
+    return False
+
+
+# A closed gallery needs only the inotify descriptor and the request pipe.
+# Delay loading the catalog, codecs' helpers and thread pool until either wakes.
+resuming = __name__ == "__main__" and sys.argv[1:2] == ["--standby"]
+if resuming:
+    fd = int(sys.argv[2])
+    os.set_inheritable(fd, False)
+    filters = {int(wd): {os.fsencode(n) for n in names}
+               for wd, names in json.loads(sys.argv[4]).items()}
+    while True:
+        ready = select.select([0, fd], [], [])[0]
+        if 0 in ready or changed(fd, filters):
+            break
+    os.close(fd)
+    del filters
+
+
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 import ctypes
 import hashlib
-import json
-import os
 from pathlib import Path
 import re
 import resource
-import select
 import stat
-import struct
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -561,18 +592,6 @@ class Watches:
         # Aliases of the same Steam directory share a watch descriptor.
         self.filters.setdefault(self.paths[path], set()).add(name)
 
-    def changed(self):
-        events = os.read(self.fd, 65536)
-        pos = 0
-        while pos < len(events):
-            wd, _, _, length = struct.unpack_from("iIII", events, pos)
-            pos += 16
-            names = self.filters.get(wd)
-            if not length or not names or None in names or events[pos:pos+length].rstrip(b"\0") in names:
-                return True
-            pos += length
-        return False
-
 
 def trim_cache():
     entries = []
@@ -597,18 +616,21 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     resource.setrlimit(resource.RLIMIT_FSIZE, (1024**3, 1024**3))
     resource.setrlimit(resource.RLIMIT_AS, (3 * 1024**3, 3 * 1024**3))
-    trim_cache()
+    if not resuming:
+        trim_cache()
     watches = Watches()
     workers = ThreadPoolExecutor(max_workers=3)
     tasks = {}
     data = b""
-    rows = {}
-    steam = False
-    deadline = None
+    rows = None
+    steam = resuming and sys.argv[3] == "1"
+    deadline = time.monotonic() + .35 if resuming else None
     while True:
         timeout = None if deadline is None else max(0, deadline - time.monotonic())
-        ready = select.select([0, watches.fd], [], [], timeout)[0]
-        if watches.fd in ready and watches.changed():
+        ready = []
+        if b"\n" not in data:
+            ready = select.select([0, watches.fd], [], [], timeout)[0]
+        if watches.fd in ready and changed(watches.fd, watches.filters):
             # Continuous writes in Steam's config directory must not starve scans.
             if deadline is None:
                 deadline = time.monotonic() + .35
@@ -617,10 +639,30 @@ def main():
             if not chunk:
                 return
             data += chunk
+        if data:
             while b"\n" in data:
-                line, data = data.split(b"\n", 1)
+                line, _, rest = data.partition(b"\n")
                 request = json.loads(line)
-                if "scan" in request:
+                if rows is None and "mode" in request:
+                    # After standby, rebuild the index before serving queued playback.
+                    deadline = 0
+                    break
+                data = rest
+                if "standby" in request:
+                    if data or deadline is not None:
+                        continue
+                    names = {wd: sorted(map(os.fsdecode, values)) for wd, values in watches.filters.items()
+                             if None not in values}
+                    payload = json.dumps(names)
+                    if len(payload) > 65536:
+                        continue
+                    # The shell sends standby only after all jobs acknowledge completion.
+                    # Keep queued events and stdin intact across the process replacement.
+                    workers.shutdown(wait=True)
+                    os.set_inheritable(watches.fd, True)
+                    os.execv(sys.executable, [sys.executable, "-ISB", __file__, "--standby",
+                                              str(watches.fd), str(int(steam)), payload])
+                elif "scan" in request:
                     steam = request["scan"]
                     deadline = 0
                 elif "cancel" in request:
@@ -647,6 +689,8 @@ def main():
                      workshop=workshop_status(roots, rows) if steam else "",
                      rows=[{k: v for k, v in r.items() if k not in ("media", "poster")} for r in rows.values()])
             except OSError:
+                if rows is None:
+                    rows = {}
                 emit(error="scanError")
             os.close(watches.fd)
             watches = fresh

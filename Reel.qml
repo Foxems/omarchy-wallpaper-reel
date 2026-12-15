@@ -59,7 +59,18 @@ Item {
   readonly property string error: file.failed ? "stateError" : problem
   readonly property bool ready: file.ready
   onLockedChanged: if (locked) opened = false
-  onOpenedChanged: if (opened && ready) refresh()
+  onOpenedChanged: {
+    if (opened && ready) refresh()
+    else if (!opened) retire.restart()
+  }
+  Timer {
+    id: retire
+    interval: 600
+    onTriggered: {
+      if (!reel.opened && reel.applied && worker.running && !reel.loading && !Object.keys(reel.busy).length)
+        reel.send({standby:true})
+    }
+  }
   onReadyChanged: if (ready && (opened || applied)) start()
   onAppliedChanged: if (ready && applied && !worker.running) start()
   readonly property bool needed: opened || applied
@@ -169,6 +180,7 @@ Item {
       delete busy[m.done.mode]
       if (m.result) for (const j of jobs) if (j && j.key === m.done.key) j.response = m
     }
+    if (!opened) retire.restart()
     Qt.callLater(pump)
   }
   Process {
