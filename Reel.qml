@@ -196,7 +196,7 @@ Item {
   Loader {
     id: overlay
     active: reel.opened
-    sourceComponent: OverlayWindow {
+    sourceComponent: GalleryWindow {
       id: window
       property alias content: panel
       shown: true

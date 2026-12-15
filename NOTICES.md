@@ -19,7 +19,7 @@ This is source-only distribution. The following are installed separately; no lib
 | Component | Role and license |
 | --- | --- |
 | [Omarchy](https://github.com/omacom/omarchy) | Shell contracts, menu palette, overlay and slider components; MIT. David Heinemeier Hansson and contributors. |
-| [Switchboard](https://github.com/Foxems/omarchy-switchboard) | Local `Label.qml`, `Action.qml`, `StateFile.qml` and divider adapted from the sibling MIT project. The original copyright and license are retained in `LICENSE`. |
+| [Switchboard](https://github.com/Foxems/omarchy-switchboard) | Local `GalleryWindow.qml` (Omarchy overlay with deferred focus confirmation), `Label.qml`, `Action.qml`, `StateFile.qml` and divider adapted from the sibling MIT project. The original copyright and license are retained in `LICENSE`. |
 | [Quickshell](https://quickshell.org/) | QML runtime, IPC, UPower and Hyprland integration; LGPL-3.0-only |
 | [Qt 6](https://www.qt.io/licensing/open-source-lgpl-obligations) | System Qt Base, Declarative, Wayland and Multimedia modules. The installed packages list LGPL-3.0-only, GPL-3.0-only, commercial licensing and Qt exceptions. Individual files and plugins can differ. No modified Qt is shipped. |
 | [Hyprland](https://hypr.land/) / [Wayland](https://wayland.freedesktop.org/) | Compositor and protocol stack; BSD-3-Clause / MIT |
