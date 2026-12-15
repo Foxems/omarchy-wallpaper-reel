@@ -42,5 +42,18 @@
   "sampling":"Měřím 2 sekundy…",
   "videoEngine":"Zjištěna aktivita videa na GPU v shellu. Mohou se zapojit i jiné přehrávače.",
   "fallback":"Vysoká zátěž CPU bez viditelné aktivity videa GPU. Možné softwarové dekódování. Zkuste úsporný režim.",
-  "unconfirmed":"Na tomto ovladači nelze potvrdit hardwarové dekódování."
+  "unconfirmed":"Na tomto ovladači nelze potvrdit hardwarové dekódování.",
+  "playback":"Přehrávání",
+  "keysTab":"Zkratky",
+  "sound":"Zvuk",
+  "master":"Hlavní hlasitost · %1 %",
+  "focusAudio":"Jen aktivní monitor",
+  "muteAll":"Ztlumit vše",
+  "device":"Zvukový výstup videa",
+  "systemOutput":"Výchozí zařízení",
+  "otherAudio":"Když jiná aplikace přehrává zvuk",
+  "mix":"Ponechat",
+  "duck":"Snížit na 20 %",
+  "silence":"Ztlumit",
+  "audioHelp":"Videa jsou ve výchozím stavu ztlumená. V úpravách videa zapněte zvuk a nastavte hlasitost. Ozvučený náhled ztlumí plochu."
 }

@@ -88,7 +88,8 @@ with tempfile.TemporaryDirectory() as d:
         env.pop(key, None)
     config = work/"sway.conf"
     config.write_text("swaybg_command -\noutput HEADLESS-1 mode 1600x900\noutput HEADLESS-2 mode 1920x1080 scale 1.25\n")
-    with subprocess.Popen(["sway","-c",config], env=env) as sway:
+    with subprocess.Popen(["pipewire"], env=env, stderr=subprocess.DEVNULL) as pw, \
+         subprocess.Popen(["sway","-c",config], env=env) as sway:
         try:
             for _ in range(100):
                 if (work/"wayland-1").is_socket():
@@ -113,3 +114,4 @@ with tempfile.TemporaryDirectory() as d:
                 run(work, env, True)
         finally:
             sway.terminate()
+            pw.terminate()

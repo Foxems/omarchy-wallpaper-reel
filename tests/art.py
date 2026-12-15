@@ -45,7 +45,8 @@ def landscapes(folder):
             svg += f'<polygon points="0,540 {" ".join(points)} 960,540" fill="#{color}"/>'
         png = subprocess.check_output(["rsvg-convert"], input=(svg+"</svg>").encode())
         if i in (1, 4, 8):
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-vf",
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-f", "lavfi", "-i",
+                            "sine=frequency=220:duration=3", "-af", "volume=0.1", "-vf",
                             "zoompan=z='1+on*0.001':d=90:s=1280x720:fps=30", "-pix_fmt", "yuv420p",
                             folder / (name+".mp4")], input=png, check=True)
         else:

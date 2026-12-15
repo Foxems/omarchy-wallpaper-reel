@@ -16,6 +16,8 @@ Rectangle {
   readonly property bool narrow: width < Style.space(800)
   property bool detail: false
   property bool settings: false
+  property string section: "playback"
+  onSectionChanged: settingsScroll.contentY = 0
   property string filter: "all"
   property bool newest: false
   property string chosen: ""
@@ -43,6 +45,7 @@ Rectangle {
   readonly property var desktop: manager.layers.find(l => l.connector === target)
   property var draft: Model.defaults
   property bool preview: false
+  readonly property bool previewAudio: preview && !view.paused && view.ready && !!view.result?.audio && !draft.muted
   property bool advanced: false
   onUidChanged: {
     draft = manager.prefs.styles[uid] || Model.defaults
@@ -486,7 +489,9 @@ Rectangle {
       }
     }
     Flickable {
+      id: settingsScroll
       visible: gallery.settings
+      Controls.ScrollBar.vertical: Controls.ScrollBar {}
       Layout.fillHeight: true
       Layout.fillWidth: true
       contentHeight: prefs.implicitHeight
@@ -497,19 +502,39 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: gallery.gap
         Label { text: gallery.tr.t("settings"); font.bold: true; font.pixelSize: Style.font.heading }
-        Policy { Layout.fillWidth: true; manager: gallery.manager }
+        Flow {
+          Layout.fillWidth: true
+          spacing: Style.space(4)
+          Repeater {
+            model: ["playback","sound","steam","keysTab"]
+            Action {
+              required property string modelData
+              label: gallery.tr.t(modelData)
+              selected: gallery.section === modelData
+              onTriggered: gallery.section = modelData
+            }
+          }
+        }
+        Line {}
+        Policy { visible: gallery.section === "playback"; Layout.fillWidth: true; manager: gallery.manager }
+        SoundSettings { visible: gallery.section === "sound"; Layout.fillWidth: true; manager: gallery.manager }
         Action {
+          visible: gallery.section === "playback"
           selected: gallery.manager.prefs.saver
           label: (selected ? "  " : "")+gallery.tr.t("saver")
           onTriggered: gallery.manager.save({saver:!gallery.manager.prefs.saver})
         }
         Action {
+          visible: gallery.section === "playback"
           label: gallery.tr.t("restoreAll")
           enabled: gallery.manager.applied
           filled: true
           onTriggered: gallery.manager.restore()
         }
-        Line {}
+        ColumnLayout {
+          visible: gallery.section === "steam"
+          Layout.fillWidth: true
+          spacing: gallery.gap
         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("rights") }
         Action {
           selected: gallery.manager.prefs.steam
@@ -532,10 +557,11 @@ Rectangle {
           label: gallery.tr.t("rescan")
           onTriggered: gallery.manager.refresh()
         }
+        }
         Action { visible: gallery.narrow; label: gallery.tr.t("browse"); onTriggered: gallery.workshop() }
         Action { visible: gallery.narrow; label: gallery.tr.t("folder"); onTriggered: gallery.manager.send({folder:true}) }
         Line {}
-        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("keys"); lineHeight: 1.6 }
+        Label { visible: gallery.section === "keysTab"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: gallery.tr.t("keys"); lineHeight: 1.6 }
         Action { label: gallery.tr.t("back"); filled: true; onTriggered: gallery.settings = false }
       }
     }

@@ -23,6 +23,7 @@ PanelWindow {
   readonly property bool off: monitor?.lastIpcObject?.dpmsStatus === false
   readonly property bool stopped: manager.paused || covered || off
   readonly property bool released: manager.policy.release && (fullscreen || off) && row?.kind === "motion"
+  readonly property bool audible: surface.movie && !!surface.result?.audio && !surface.options.muted && !stopped
   readonly property bool failed: surface.failed
   readonly property bool prepared: surface.ready
   visible: !released && !!connector && !!row && row.kind !== "unsupported" && !surface.failed
@@ -40,6 +41,8 @@ PanelWindow {
     row: layer.released ? null : layer.row
     options: manager.prefs.styles[layer.config.current] || Model.defaults
     paused: layer.stopped
+    quiet: layer.manager.gallery?.previewAudio === true ||
+           (layer.manager.prefs.audio.focus && !!Hyprland.focusedMonitor && layer.monitor !== Hyprland.focusedMonitor)
   }
   Timer {
     interval: Math.max(1, layer.config.minutes)*60000

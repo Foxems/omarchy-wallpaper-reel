@@ -51,7 +51,14 @@ ShellRoot {
         gallery.star()
         break
       case 2: host.capture("gallery"); return
-      case 3: gallery.advanced = true; break
+      case 3:
+        if (!gallery.preview || !gallery.draft.muted) throw Error("default audio")
+        service.save({audio:Object.assign({},service.prefs.audio,{mute:true})})
+        gallery.adjust("muted",false)
+        if (!gallery.previewAudio || service.sound.gain !== 0) throw Error("audio focus")
+        gallery.adjust("muted",true)
+        gallery.advanced = true
+        break
       case 4: host.capture("controls"); return
       case 5:
         service.advance(gallery.target)

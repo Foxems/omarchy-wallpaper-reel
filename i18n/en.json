@@ -42,5 +42,18 @@
   "sampling":"Checking for 2 seconds…",
   "videoEngine":"GPU video activity detected in the shell. Other players may contribute.",
   "fallback":"High shell CPU without visible GPU video activity. Software decoding is possible. Try Eco.",
-  "unconfirmed":"Hardware decoding could not be confirmed on this driver."
+  "unconfirmed":"Hardware decoding could not be confirmed on this driver.",
+  "playback":"Playback",
+  "keysTab":"Shortcuts",
+  "sound":"Sound",
+  "master":"Master volume · %1%",
+  "focusAudio":"Focused display only",
+  "muteAll":"Mute all",
+  "device":"Video output device for sound",
+  "systemOutput":"System default",
+  "otherAudio":"When another app plays audio",
+  "mix":"Keep playing",
+  "duck":"Lower to 20%",
+  "silence":"Mute",
+  "audioHelp":"Videos start muted. Open Adjust on a video with sound to unmute it and set its volume. An audible preview silences the desktop."
 }

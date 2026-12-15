@@ -1,8 +1,10 @@
 const defaults = {fit:"cover", zoom:100, x:50, y:50, brightness:0, saturation:0,
                   speed:100, fps:0, volume:25, muted:true}
 
+const audioDefaults = {master:100, mute:false, focus:true, other:"silence", device:""}
+
 function initial() {
-  return {version:1, profile:"balanced", custom:profiles.balanced, steam:false, saver:true, stars:[], styles:{}, outputs:{}}
+  return {version:1, audio:audioDefaults, profile:"balanced", custom:profiles.balanced, steam:false, saver:true, stars:[], styles:{}, outputs:{}}
 }
 
 function validate(s) {
@@ -28,6 +30,12 @@ function validate(s) {
   if (!["eco","balanced","performance","custom"].includes(s.profile) ||
       ![0,15,24,30,60].includes(s.custom?.cap) || ![0,60,300,900].includes(s.custom.idle) ||
       typeof s.custom.cover !== "boolean" || typeof s.custom.release !== "boolean") throw Error("profile")
+  if (s.audio === undefined) s = Object.assign({audio:audioDefaults},s)
+  const a = s.audio
+  if (!Number.isInteger(a?.master) || a.master < 0 || a.master > 100 ||
+      typeof a.focus !== "boolean" || typeof a.mute !== "boolean" ||
+      !["mix","duck","silence"].includes(a.other) ||
+      typeof a.device !== "string" || a.device.length > 512) throw Error("audio")
   return s
 }
 

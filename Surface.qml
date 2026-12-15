@@ -9,6 +9,7 @@ Item {
   required property var manager
   required property var row
   required property var options
+  property bool quiet: false
   property bool paused: false
   readonly property bool movie: row?.kind === "motion"
   readonly property var result: request.result
@@ -69,8 +70,9 @@ Item {
         loops: MediaPlayer.Infinite
         playbackRate: frame.options.speed/100
         audioOutput: AudioOutput {
-          muted: frame.options.muted || frame.paused
-          volume: frame.options.volume/100
+          device: frame.manager.sound.device
+          muted: frame.options.muted || frame.paused || frame.quiet || !frame.manager.sound.gain
+          volume: frame.options.volume/100 * frame.manager.sound.gain
         }
         onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia) {
           if (frame.paused) pause()

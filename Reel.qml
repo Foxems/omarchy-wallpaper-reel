@@ -28,6 +28,12 @@ Item {
     respectInhibitors: false
   }
   readonly property bool paused: (idle.enabled && idle.isIdle) || locked || (prefs.saver && UPower.onBattery)
+  property alias sound: soundPolicy
+  Sound {
+    id: soundPolicy
+    settings: reel.prefs.audio
+    listening: !settings.mute && (reel.opened || reel.layers.some(d => d.audible))
+  }
   property var rows: []
   property var index: ({})
   property string problem: ""
