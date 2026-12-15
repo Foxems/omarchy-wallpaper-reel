@@ -50,6 +50,8 @@ def run(work, env, benchmark=False):
                     print(line.strip(), f"{cpu:.1%} CPU {rss/1024**2:.1f} MiB RSS")
                     samples += 1
                 if "WARN scene" in line or "WARN qml" in line or "ERROR" in line:
+                    if "Failed to load configuration" in line:
+                        print(process.stdout.read())
                     raise AssertionError(line)
                 if not benchmark:
                     print(line, end="")

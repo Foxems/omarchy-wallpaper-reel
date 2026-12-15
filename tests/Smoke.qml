@@ -95,6 +95,9 @@ ShellRoot {
         break
       case 12:
         if (gallery.color === host.original) throw Error("live palette")
+        const other = service.rows.find(r => r.kind === "still" && r.uid !== gallery.current)
+        service.assign(gallery.target,service.conditions.theme,other.uid,gallery.draft)
+        if (gallery.current !== other.uid) throw Error("theme rule")
         service.save({steam:true})
         service.opened = false
         break
@@ -103,6 +106,7 @@ ShellRoot {
         break
       case 14:
         if (service.loading) { restart(); return }
+        if (service.layers.some(l => !l.prepared)) throw Error("transition")
         gallery.filter = "steam"
         if (gallery.workshopHint !== "steamMissing" || gallery.results.length) throw Error("Workshop refresh")
         service.restore()

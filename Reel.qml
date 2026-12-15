@@ -28,6 +28,13 @@ Item {
     respectInhibitors: false
   }
   readonly property bool paused: (idle.enabled && idle.isIdle) || locked || (prefs.saver && UPower.onBattery)
+  property alias conditions: context
+  Conditions {
+    id: context
+    location: reel.prefs.location || null
+    needed: reel.opened || Object.values(reel.prefs.outputs).some(o =>
+        Object.keys(o.rules || {}).some(k => Model.periods.includes(k) || Model.skies.includes(k)))
+  }
   property alias sound: soundPolicy
   Sound {
     id: soundPolicy

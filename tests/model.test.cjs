@@ -30,3 +30,16 @@ test("workspace pins override only their output and ignore missing files",()=>{
   assert.equal(m.workspaceKey({id:-1337,name:"dev"}),"ws:dev")
   assert.throws(()=>m.validate({...m.initial(),outputs:{DP:{...o,rules:{bad:uid}}}}))
 })
+test("local clock, actual sun times, weather expiry and priorities",()=>{
+  for (const [h,slot] of [[5,"night"],[6,"sunrise"],[8,"day"],[18,"sunset"],[20,"night"]])
+    assert.equal(m.period(+new Date(2026,1,1,h),[]),slot)
+  const time=1700000000
+  const data={daily:{sunrise:[time],sunset:[time+36000]},current:{time,weather_code:85}}
+  const f=m.forecast(data,time*1000)
+  assert.equal(f.weather,"snow")
+  assert.equal(m.period(time*1000,f.days),"sunrise")
+  assert.equal(m.period((time+36000)*1000,f.days),"sunset")
+  assert.equal(m.forecast(data,(time+8000)*1000),null)
+  assert.throws(()=>m.validate({...m.initial(),location:{lat:91,lon:20}}))
+  assert.equal(m.resolve({rules:{rain:"r",day:"d"}},{r:{},d:{}},["ws:5","rain","day"]),"r")
+})

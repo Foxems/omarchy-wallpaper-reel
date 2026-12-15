@@ -1,0 +1,67 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import qs.Commons
+import "Model.js" as Model
+
+// Keep the outgoing frame paused until the replacement paints. A third
+// selection during preparation replaces the pending request, not the frame.
+Item {
+  id: deck
+  required property var manager
+  required property var row
+  required property bool paused
+  required property bool quiet
+  property var front: first
+  readonly property var pending: front === first ? second : first
+  readonly property bool ready: !!row && front.row?.uid === row.uid && front.ready
+  readonly property bool failed: !!row && (front.row?.uid === row.uid ? front.failed : pending.failed)
+  readonly property bool audible: ready && front.movie && !!front.result?.audio && !front.options.muted && !paused
+
+  component Slot: Surface {
+    anchors.fill: parent
+    manager: deck.manager
+    row: null
+    options: manager.prefs.styles[row?.uid] || Model.defaults
+    paused: deck.paused || deck.front !== this || row?.uid !== deck.row?.uid
+    quiet: deck.quiet
+    onReadyChanged: if (ready) Qt.callLater(deck.present)
+  }
+  Slot { id: first }
+  Slot { id: second; opacity: 0 }
+  function present() {
+    if (!row || !pending.ready || pending.row?.uid !== row.uid || front.row?.uid === row.uid) return
+    const next = pending
+    next.z = 1
+    front.z = 0
+    front = next
+    fade.target = front
+    fade.restart()
+  }
+  NumberAnimation {
+    id: fade
+    property: "opacity"
+    from: 0
+    to: 1
+    duration: Style.duration(180)
+    easing.type: Easing.OutCubic
+    onFinished: deck.clearPending()
+  }
+  function clearPending() {
+    pending.row = null
+    pending.opacity = 0
+    front.opacity = 1
+  }
+  function switchToRow() {
+    if (row && front.row?.uid === row.uid) {
+      front.row = row
+      if (!fade.running) clearPending()
+      return
+    }
+    fade.stop()
+    clearPending()
+    if (!row || !front.ready || paused) front.row = row
+    else pending.row = row
+  }
+  onRowChanged: Qt.callLater(switchToRow)
+  Component.onCompleted: Qt.callLater(switchToRow)
+}

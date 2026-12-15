@@ -513,7 +513,7 @@ Rectangle {
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
-            model: ["playback","sound","steam","keysTab"]
+            model: ["playback","sound","schedule","steam","keysTab"]
             Action {
               required property string modelData
               label: gallery.tr.t(modelData)
@@ -524,6 +524,7 @@ Rectangle {
         }
         Line {}
         Policy { visible: gallery.section === "playback"; Layout.fillWidth: true; manager: gallery.manager }
+        LocationSettings { visible: gallery.section === "schedule"; Layout.fillWidth: true; manager: gallery.manager }
         SoundSettings { visible: gallery.section === "sound"; Layout.fillWidth: true; manager: gallery.manager }
         Action {
           visible: gallery.section === "playback"

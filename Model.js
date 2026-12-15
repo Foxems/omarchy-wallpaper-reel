@@ -1,3 +1,14 @@
+const periods = ["sunrise","day","sunset","night"]
+const skies = ["clear","cloud","rain","snow","storm"]
+const variants = periods.concat(["light","dark"],skies)
+
+// A zero cap preserves the clip's original frame rate.
+const profiles = {
+  eco: {cap:15, idle:60, cover:true, release:true},
+  balanced: {cap:30, idle:300, cover:true, release:true},
+  performance: {cap:0, idle:0, cover:false, release:false}
+}
+
 const defaults = {fit:"cover", zoom:100, x:50, y:50, brightness:0, saturation:0,
                   speed:100, fps:0, volume:25, muted:true}
 
@@ -24,7 +35,7 @@ function validate(s) {
   for (const o of Object.values(s.outputs)) {
     if (o.rules !== undefined && (!o.rules || typeof o.rules !== "object" || Array.isArray(o.rules) ||
         Object.keys(o.rules).length > 256 || Object.entries(o.rules).some(([k,v]) =>
-          !/^ws:[^\x00-\x1f]{1,96}$/.test(k) || !id(v)))) throw Error("assignment")
+          (!variants.includes(k) && !/^ws:[^\x00-\x1f]{1,96}$/.test(k)) || !id(v)))) throw Error("assignment")
     if (!(o.current === "" || id(o.current)) || !list(o.queue) || ![0,1,5,15,30,60].includes(o.minutes))
       throw Error("display")
   }
@@ -39,6 +50,8 @@ function validate(s) {
       typeof a.focus !== "boolean" || typeof a.mute !== "boolean" ||
       !["mix","duck","silence"].includes(a.other) ||
       typeof a.device !== "string" || a.device.length > 512) throw Error("audio")
+  if (s.location != null && (!Number.isFinite(s.location.lat) || Math.abs(s.location.lat)>90 ||
+      !Number.isFinite(s.location.lon) || Math.abs(s.location.lon)>180)) throw Error("location")
   return s
 }
 
@@ -49,13 +62,6 @@ function toggle(list, id) {
 function next(output, index) {
   const q = output.queue.filter(id => index[id] && index[id].kind !== "unsupported")
   return q.length ? q[(q.indexOf(output.current)+1)%q.length] : ""
-}
-
-// A zero cap preserves the clip's original frame rate.
-const profiles = {
-  eco: {cap:15, idle:60, cover:true, release:true},
-  balanced: {cap:30, idle:300, cover:true, release:true},
-  performance: {cap:0, idle:0, cover:false, release:false}
 }
 
 function policy(s) {
@@ -110,4 +116,39 @@ function resolve(output, index, slots) {
     if (uid && index[uid] && index[uid].kind !== "unsupported") return uid
   }
   return output.current
+}
+
+function sky(code) {
+  if (!Number.isInteger(code) || code < 0 || code > 99) return ""
+  if (code >= 95) return "storm"
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow"
+  return code >= 51 ? "rain" : code <= 1 ? "clear" : "cloud"
+}
+
+function forecast(data, now) {
+  const daily = data?.daily
+  const days = []
+  const current = data?.current
+  if (!sky(current?.weather_code) || !Number.isInteger(current.time) ||
+      Math.abs(current.time*1000 - now) > 3600000) return null
+  for (let i=0; i<3; i++) {
+    const rise = daily?.sunrise?.[i], set = daily?.sunset?.[i]
+    if (Number.isInteger(rise) && Number.isInteger(set) && rise < set && set-rise < 86400 &&
+        Math.abs(rise*1000-now) < 3*86400000) days.push([rise*1000,set*1000])
+  }
+  return {time:now, weather:sky(current.weather_code), days}
+}
+
+function period(now, days) {
+  const hour = 3600000
+  if (days?.length) {
+    for (const [rise,set] of days) {
+      if (Math.abs(now-rise) < hour/2) return "sunrise"
+      if (Math.abs(now-set) < hour/2) return "sunset"
+      if (now >= rise && now < set) return "day"
+    }
+    return "night"
+  }
+  const h = new Date(now).getHours()
+  return h < 6 || h >= 20 ? "night" : h < 8 ? "sunrise" : h < 18 ? "day" : "sunset"
 }

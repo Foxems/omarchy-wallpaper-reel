@@ -37,6 +37,26 @@ ColumnLayout {
       label: panel.workspace ? panel.tr.t("pinWorkspace").arg(panel.workspace.slice(3)) : panel.tr.t("noWorkspace")
       onTriggered: panel.host.pin(panel.workspace)
     }
+    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: panel.tr.t("pinHelp") }
+    Flow {
+      Layout.fillWidth: true
+      spacing: Style.space(4)
+      Repeater {
+        model: Model.variants
+        Action {
+          required property string modelData
+          selected: !!panel.host.uid && panel.rules[modelData] === panel.host.uid
+          enabled: panel.available
+          label: panel.tr.t(modelData)
+          filled: true
+          onTriggered: panel.host.pin(modelData)
+        }
+      }
+    }
+    Action {
+      label: panel.tr.t("schedule")
+      onTriggered: { panel.host.section = "schedule"; panel.host.settings = true }
+    }
     Repeater {
       model: Object.keys(panel.rules).sort()
       RowLayout {
@@ -44,7 +64,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Label {
           Layout.fillWidth: true
-          text: panel.tr.t("ruleTitle").arg(modelData.slice(3)).arg(
+          text: (modelData.startsWith("ws:") ? panel.tr.t("ruleTitle").arg(modelData.slice(3))
+                : panel.tr.t("slotTitle").arg(panel.tr.t(modelData))).arg(
                 panel.host.manager.index[panel.rules[modelData]]?.title || panel.tr.t("missing"))
         }
         Action {
