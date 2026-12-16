@@ -148,7 +148,7 @@ ShellRoot {
         if (service.loading) { restart(); return }
         if (service.layers.some(l => !l.prepared)) throw Error("transition")
         gallery.filter = "steam"
-        if (gallery.workshopHint !== "steamMissing" || gallery.results.length) throw Error("Workshop refresh")
+        if (gallery.workshopHint || gallery.results.length !== 1) throw Error("Workshop refresh")
         gallery.width = 520
         gallery.settings = true
         gallery.section = "sound"
@@ -205,9 +205,31 @@ ShellRoot {
         break
       case 31:
         if (service.applied) throw Error("restore")
-        service.opened = false
+        // Simulate renderer availability without launching a renderer.
+        service.save({steam:true, scenes:true})
+        gallery.filter = "all"
+        const uid = service.rows.find(r => r.origin === "steam").uid
+        service.rows = service.rows.map(r => r.uid !== uid ? r :
+            Object.assign({},r,{kind:"scene",compat:"scene",deferred:true}))
+        gallery.chosen = uid
+        if (!gallery.sceneEnabled || gallery.sceneReady) throw Error("automatic approval")
+        gallery.verifyScene()
+        gallery.chosen = service.rows[0].uid
         break
       case 32:
+        if (gallery.checkedRevision || gallery.invalidScene) throw Error("stale scene result")
+        gallery.chosen = service.rows.find(r => r.origin === "steam").uid
+        gallery.verifyScene()
+        break
+      case 33:
+        if (gallery.invalidScene) throw Error("scene verification failed")
+        if (!gallery.sceneReady) { restart(); return }
+        if (gallery.draft.sceneRev.length !== 64 || service.prefs.styles[gallery.uid])
+          throw Error("verification should only update the draft")
+        service.save({steam:false, scenes:false})
+        service.opened = false
+        break
+      case 34:
         if (service.gallery || service.jobs.length || service.rows.length) throw Error("gallery cleanup")
         console.log("Reel passed")
         Qt.quit()

@@ -66,6 +66,10 @@ PanelWindow {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
   ScenePlayer {
     id: engine
+    onStagingFailed: uid => {
+      layer.manager.sceneCheck(uid,"")
+      if (layer.manager.gallery?.uid === uid) layer.manager.gallery.clearReview()
+    }
     row: layer.scene ? layer.row : null
     options: layer.manager.prefs.styles[layer.current] || Model.defaults
     allowed: !!layer.manager.prefs.scenes && layer.manager.prefs.steam

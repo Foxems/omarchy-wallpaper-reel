@@ -97,6 +97,12 @@ with tempfile.TemporaryDirectory() as d:
                XDG_CACHE_HOME=str(work/"cache"), QT_QPA_PLATFORM="wayland",
                WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="2", WLR_RENDERER=os.getenv("RENDERER","pixman"),
                CAPTURE=os.getenv("CAPTURE", d))
+    if not preview:
+        scene = work/".local/share/Steam/steamapps/workshop/content/431960/123"
+        scene.mkdir(parents=True)
+        (scene/"project.json").write_text('{"type":"scene","preview":"preview.png"}')
+        (scene/"scene.pkg").write_bytes(b"fixture")
+        shutil.copy(next(local.glob("*.png")),scene/"preview.png")
     for key in ("WAYLAND_DISPLAY","HYPRLAND_INSTANCE_SIGNATURE","SWAYSOCK","DISPLAY"):
         env.pop(key, None)
     # Exercise the opt-in QML fetch path without ever contacting a weather service.

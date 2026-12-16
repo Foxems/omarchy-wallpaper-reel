@@ -117,6 +117,13 @@ Item {
     outputs[name] = Object.assign({}, output(name), changes)
     save({outputs, styles:styles || prefs.styles})
   }
+  // Remember failed staging across rescans so a rule can fall back without
+  // retrying a changed project on every filesystem event.
+  function sceneCheck(uid, revision) {
+    if (index[uid]?.kind !== "scene") return
+    const row = Object.assign({},index[uid],{deferred:false,sceneRev:revision})
+    index = Object.assign({},index,{[uid]:row})
+  }
   function apply(name, uid, style) {
     const styles = Object.assign({}, prefs.styles)
     styles[uid] = style
@@ -192,7 +199,12 @@ Item {
       engine = m.engine || ""
       workshopStatus = m.workshop || ""
       const map = {}
-      for (const row of m.rows) map[row.uid] = row
+      for (const row of m.rows) {
+        const previous = index[row.uid]
+        if (row.deferred && previous?.deferred === false)
+          Object.assign(row,{deferred:false,sceneRev:previous.sceneRev})
+        map[row.uid] = row
+      }
       index = map
       rows = m.rows
       loading = false

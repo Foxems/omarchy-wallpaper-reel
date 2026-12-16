@@ -18,11 +18,11 @@
 
 ## Install
 
-Wallpaper Reel **0.3.1** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
+Wallpaper Reel **0.3.2** targets **Omarchy 4.6.1**, its Quickshell build and Hyprland. It is an independent shell plugin, not a replacement bar or a separate desktop app. No Steam client, account or Wallpaper Engine installation is required for local use.
 
 **Dependencies:** Python 3.12 or newer, Qt Quick, Qt Multimedia with the FFmpeg backend, FFmpeg with ffprobe and libx264, and Bubblewrap with working unprivileged namespaces. Reel does not install packages. If needed, install `python`, `qt6-declarative`, `qt6-multimedia-ffmpeg`, `ffmpeg` and `bubblewrap` using your package manager before enabling it.
 
-**Upgrading to 0.3.1:** Restart the Omarchy shell if the old plugin is still loaded. Videos are prepared again on first use. Previous scene approvals no longer authorize playback; review each trusted scene and apply it again.
+**Upgrading from before 0.3.1:** Restart the Omarchy shell if the old plugin is still loaded. Videos are prepared again on first use. Previous scene approvals no longer authorize playback; review each trusted scene and apply it again.
 
 Review the code before enabling it. Shell plugins run with your user permissions. **From a local checkout**, run these commands in the directory containing this README. The link is for development; keep the checkout mounted at the same path.
 
@@ -180,7 +180,9 @@ Scene approval covers all project paths and file contents, including nested asse
 
 **Settings → Workshop** checks for [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine#-common-options) in `/usr/bin` or `/usr/local/bin` and the official `steamapps/common/wallpaper_engine/assets` directory in a registered Steam library. Install these separately, rescan, and enable **Allow trusted scenes** only if you trust the renderer and the selected project.
 
-Choose a scene, set scaling, FPS and any supported project toggles, sliders or numeric choices, then choose **Apply scene** or pin it. **Reset scene controls** clears draft property overrides. Applying authorizes that project revision. Reapply after a project update. The renderer runs separately on each active display. It exits when paused, and restarts when playback resumes. Scenes are silent, use a maximum of 60 FPS and depend on backend compatibility. Web and application projects remain blocked. See the [isolation details](NOTICES.md).
+Choose a scene and click **Verify scene**. Discovery only indexes metadata and poster paths. Verification hashes one project in a separate process (up to 1 GiB and 4,096 entries). Changing selection cancels verification. Every launch independently checks the staged copy against the saved approval.
+
+Set scaling, FPS and any supported project toggles, sliders or numeric choices, then choose **Apply scene** or pin it. **Reset scene controls** clears draft property overrides. Applying authorizes that project revision. Reapply after a project update. The renderer runs separately on each active display. It exits when paused, and restarts when playback resumes. Scenes are silent, use a maximum of 60 FPS and depend on backend compatibility. Web and application projects remain blocked. See the [isolation details](NOTICES.md).
 
 <a href="assets/workshop.png"><img src="assets/workshop.png" width="38%" alt="Workshop discovery, dependency checks and scene permissions"></a>
 

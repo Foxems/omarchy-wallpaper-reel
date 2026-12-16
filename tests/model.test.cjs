@@ -102,6 +102,11 @@ test("an unapproved or changed scene never replaces a usable rule",()=>{
   assert.equal(m.next(output,index,{...prefs,scenes:false}),"")
   scene.sceneRev="c".repeat(64)
   assert.equal(m.resolve(output,index,["day"],prefs),"base")
+  const deferred={uid,kind:"scene",deferred:true}
+  assert.equal(m.playable(deferred,prefs),true)
+  assert.equal(m.playable(deferred,{...prefs,styles:{}}),false)
+  assert.equal(m.playable(deferred,{...prefs,styles:{[uid]:{sceneRev:"b".repeat(32)}}}),false)
+  assert.equal(m.playable({...deferred,deferred:false},prefs),false)
   const legacy="c".repeat(32)
   const style={fit:"fit",muted:true,fps:0,zoom:100,x:0,y:0,brightness:0,saturation:0,speed:100,volume:0,values:{}}
   for (const sceneRev of [legacy,rev]) {

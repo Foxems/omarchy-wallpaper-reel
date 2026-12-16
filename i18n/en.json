@@ -127,6 +127,7 @@
   "sceneFailed":"Scene stopped. Check Workshop settings and apply again.",
   "sceneInvalid":"Cannot verify this scene. Check for links, unreadable files or project size limits.",
   "sceneDisabled":"Enable trusted scenes in Settings → Workshop.",
+  "verifyScene":"Verify scene", "verifyingScene":"Verifying scene…",
   "applyScene":"Apply scene",
   "webProject":"Web projects are blocked.",
   "appProject":"Application projects are blocked.",

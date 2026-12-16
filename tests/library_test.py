@@ -82,6 +82,32 @@ class Library(unittest.TestCase):
                 lib.render(row,dict(mode="play",rev=row["rev"],key="test",rate=0),lib.Render())
                 self.assertEqual(messages.call_args.kwargs["result"]["reason"],reason)
 
+    def test_scene_discovery_is_metadata_only(self):
+        apps = self.home/".local/share/Steam/steamapps"
+        base = apps/"workshop/content/431960"
+        for number in range(32):
+            folder = base/str(number)
+            folder.mkdir(parents=True)
+            (folder/"project.json").write_text('{"type":"scene"}')
+            with (folder/"scene.pkg").open("wb") as package:
+                package.truncate(900 * 1024**2)
+        with patch.object(lib, "backend", return_value=(True,True)), patch.object(
+                lib, "scene_revision", side_effect=AssertionError("automatic scene hash")):
+            for _ in range(2):
+                rows = lib.scan(True)
+                self.assertEqual(sum(r.get("deferred", False) for r in rows.values()),32)
+                self.assertFalse(any("sceneRev" in r for r in rows.values()))
+                (folder/"scene.pkg").write_bytes(b"updated")
+        # Only the requested project is read, in a standalone process.
+        env = dict(os.environ, HOME=str(self.home))
+        cmd = [sys.executable,"-I",lib.__file__,"--verify-scene",lib.key(folder)]
+        result = subprocess.check_output(cmd,env=env,timeout=5,text=True)
+        self.assertEqual(result.strip(),lib.scene_revision(folder))
+        (folder/"link").symlink_to(self.clip)
+        failed = subprocess.run(cmd,env=env,timeout=5,stdout=subprocess.PIPE)
+        self.assertNotEqual(failed.returncode,0)
+        self.assertEqual(failed.stdout,b"")
+
     def test_scene_backend(self):
         apps = self.home/".local/share/Steam/steamapps"
         folder = apps/"workshop/content/431960/123"
@@ -104,14 +130,13 @@ class Library(unittest.TestCase):
         with patch.object(lib,"backend",return_value=(None,None)):
             self.assertEqual(lib.scan(True)[uid]["compat"],"noRenderer")
         with patch.object(lib,"backend",return_value=(Path("/usr/bin/linux-wallpaperengine"),assets)):
-            watched = set()
-            row = lib.scan(True,watch=watched.add)[uid]
-            self.assertIn(asset.parent,watched)
+            row = lib.scan(True)[uid]
+            revision = lib.verify_scene([apps.parent],uid)
             self.assertEqual(row["kind"],"scene")
             self.assertEqual([x["name"] for x in row["fields"]],["bloom","speed","mode"])
             def command(values, screen="DP-1"):
                 stage = Path(tempfile.mkdtemp(dir=self.home))/"project"
-                return lib.scene_command([apps.parent],uid,row["sceneRev"],screen,30,"cover",
+                return lib.scene_command([apps.parent],uid,revision,screen,30,"cover",
                                          values,self.home,"wayland-1",stage)
             cmd = command({"speed":1.5,"bloom":True,"--bad":123})
             self.assertEqual(cmd[-4:],["--set-property","bloom=true","--set-property","speed=1.5"])
@@ -125,7 +150,7 @@ class Library(unittest.TestCase):
             stamp = asset.stat()
             asset.write_bytes(b"modified")
             os.utime(asset, ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
-            self.assertNotEqual(lib.scan(True)[uid]["sceneRev"],row["sceneRev"])
+            self.assertNotEqual(lib.verify_scene([apps.parent],uid),revision)
             with self.assertRaisesRegex(ValueError,"scene changed"):
                 command({})
             # Exercise the actual namespace setup with a local probe instead of
@@ -147,7 +172,8 @@ class Library(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"scene changed"):
                 command({})
             (folder/"external").symlink_to(self.clip)
-            self.assertEqual(lib.scan(True)[uid]["compat"],"sceneInvalid")
+            with self.assertRaises(ValueError):
+                lib.verify_scene([apps.parent],uid)
             with self.assertRaises(ValueError):
                 command({})
             meta.write_text('{"type":"web"}')

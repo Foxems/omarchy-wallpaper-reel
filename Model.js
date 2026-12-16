@@ -84,10 +84,16 @@ function toggle(list, id) {
   return list.includes(id) ? list.filter(v => v !== id) : list.concat(id)
 }
 
+// An undiscovered revision can only request staging against a saved digest.
+// The launcher checks the staged bytes before starting the renderer.
+function sceneApproved(row, style) {
+  return sceneDigest(style?.sceneRev) && (row?.deferred === true || row?.sceneRev === style.sceneRev)
+}
+
 function playable(row, prefs) {
   if (!row || row.kind === "unsupported") return false
   if (row.kind !== "scene") return true
-  return !!prefs?.steam && !!prefs.scenes && sceneDigest(row.sceneRev) && prefs.styles[row.uid]?.sceneRev === row.sceneRev
+  return !!prefs?.steam && !!prefs.scenes && sceneApproved(row, prefs.styles[row.uid])
 }
 
 function next(output, index, prefs) {

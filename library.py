@@ -177,7 +177,7 @@ def backend(roots):
     return binary, assets
 
 
-def scene_revision(folder, *, snapshot=None, watch=None):
+def scene_revision(folder, *, snapshot=None):
     """Hash an ordered tree, optionally staging exactly the bytes being hashed."""
     digest = hashlib.sha256(b"wallpaper-reel-scene-v2\0")
     count = total = 0
@@ -189,8 +189,6 @@ def scene_revision(folder, *, snapshot=None, watch=None):
             raise ValueError("scene tree too deep")
         directory = os.open(name, flags | os.O_DIRECTORY, dir_fd=parent)
         try:
-            if watch:
-                watch(folder/relative)
             if snapshot:
                 (snapshot/relative).mkdir(mode=0o700)
             names = []
@@ -235,6 +233,23 @@ def scene_revision(folder, *, snapshot=None, watch=None):
     return digest.hexdigest()
 
 
+def scene_folder(roots, uid):
+    for root in roots:
+        for folder in (root/"steamapps/workshop/content/431960").glob("*"):
+            if (key(folder) != uid or not re.fullmatch("[0-9]{1,20}", folder.name)
+                    or folder.is_symlink() or not folder.is_dir()):
+                continue
+            return folder
+    raise ValueError("project missing or changed")
+
+
+def verify_scene(roots, uid):
+    folder = scene_folder(roots, uid)
+    if project(folder)[3] != "scene":
+        raise ValueError("not a scene")
+    return scene_revision(folder)
+
+
 def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, display, snapshot):
     if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", screen) or screen.startswith("-")
             or not re.fullmatch(r"wayland-[0-9]+", display) or not runtime.is_absolute()
@@ -244,47 +259,43 @@ def scene_command(roots, uid, revision, screen, fps, fit, values, runtime, displ
     binary, assets = backend(roots)
     if not binary or not assets:
         raise ValueError("renderer or assets missing")
-    for root in roots:
-        for folder in (root/"steamapps/workshop/content/431960").glob("*"):
-            if (key(folder) != uid or not re.fullmatch("[0-9]{1,20}", folder.name)
-                    or folder.is_symlink() or not folder.is_dir()):
-                continue
-            if scene_revision(folder, snapshot=snapshot) != revision:
-                raise ValueError("scene changed; review and apply again")
-            _, _, _, kind, fields = project(snapshot)
-            if kind != "scene":
-                raise ValueError("not a scene")
-            # No Steam home, network, audio server, or shell interpolation. Only the
-            # compositor socket, rendering devices and read-only project data.
-            cmd = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
-                   "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
-                   "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
-                   "--proc", "/proc", "--dev", "/dev", "--dev-bind", "/dev/dri", "/dev/dri",
-                   "--ro-bind", "/sys", "/sys", "--tmpfs", "/tmp", "--dir", "/tmp/home",
-                   "--perms", "0700", "--dir", "/run/user", "--ro-bind", str(runtime/display),
-                   "/run/user/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0",
-                   "--setenv", "XDG_SESSION_TYPE", "wayland", "--setenv", "XDG_RUNTIME_DIR", "/run/user",
-                   "--setenv", "HOME", "/tmp/home", "--setenv", "PATH", "/usr/bin",
-                   "--ro-bind", str(assets), "/assets", "--ro-bind", str(snapshot), "/project",
-                   str(binary), "--assets-dir", "/assets", "--silent", "--no-audio-processing",
-                   "--fps", str(fps), "--scaling", "fill" if fit == "cover" else fit,
-                   "--screen-root", screen, "--bg", "/project"]
-            for field in fields:
-                name = field["name"]
-                if name not in values:
-                    continue
-                value = values[name]
-                if "choices" in field:
-                    if type(value) is not int or value not in field["choices"]:
-                        raise ValueError("invalid scene choice")
-                elif "low" in field:
-                    if type(value) not in (int, float) or not field["low"] <= value <= field["high"]:
-                        raise ValueError("slider outside project limits")
-                elif not isinstance(value, bool):
-                    raise ValueError("invalid toggle")
-                cmd.extend(["--set-property", name+"="+json.dumps(value)])
-            return cmd
-    raise ValueError("project missing or changed")
+    folder = scene_folder(roots, uid)
+    if scene_revision(folder, snapshot=snapshot) != revision:
+        raise ValueError("scene changed; review and apply again")
+    _, _, _, kind, fields = project(snapshot)
+    if kind != "scene":
+        raise ValueError("not a scene")
+    # No Steam home, network, audio server, or shell interpolation. Only the
+    # compositor socket, rendering devices and read-only project data.
+    cmd = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+           "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
+           "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
+           "--proc", "/proc", "--dev", "/dev", "--dev-bind", "/dev/dri", "/dev/dri",
+           "--ro-bind", "/sys", "/sys", "--tmpfs", "/tmp", "--dir", "/tmp/home",
+           "--perms", "0700", "--dir", "/run/user", "--ro-bind", str(runtime/display),
+           "/run/user/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0",
+           "--setenv", "XDG_SESSION_TYPE", "wayland", "--setenv", "XDG_RUNTIME_DIR", "/run/user",
+           "--setenv", "HOME", "/tmp/home", "--setenv", "PATH", "/usr/bin",
+           "--ro-bind", str(assets), "/assets", "--ro-bind", str(snapshot), "/project",
+           str(binary), "--assets-dir", "/assets", "--silent", "--no-audio-processing",
+           "--fps", str(fps), "--scaling", "fill" if fit == "cover" else fit,
+           "--screen-root", screen, "--bg", "/project"]
+    for field in fields:
+        name = field["name"]
+        if name not in values:
+            continue
+        value = values[name]
+        if "choices" in field:
+            if type(value) is not int or value not in field["choices"]:
+                raise ValueError("invalid scene choice")
+        elif "low" in field:
+            if type(value) not in (int, float) or not field["low"] <= value <= field["high"]:
+                raise ValueError("slider outside project limits")
+        elif not isinstance(value, bool):
+            raise ValueError("invalid toggle")
+        cmd.extend(["--set-property", name+"="+json.dumps(value)])
+    return cmd
+
 
 
 def workshop_status(roots, rows):
@@ -351,10 +362,9 @@ def scan(steam, watch=lambda path: None, *, roots=None):
                     if item_type == "scene":
                         row.update(ext="SCENE", fields=fields)
                         if binary and assets:
-                            try:
-                                row.update(sceneRev=scene_revision(folder, watch=watch), kind="scene")
-                            except (OSError, ValueError):
-                                row["compat"] = "sceneInvalid"
+                            # Discovery never reads scene payloads. Only explicit
+                            # review and launch processes may hash a project.
+                            row.update(kind="scene", deferred=True)
                         else:
                             row["compat"] = "noRenderer" if not binary else "noAssets"
                 except OSError:
@@ -767,13 +777,21 @@ def stop_scene(signum, frame):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 8 and sys.argv[1] == "--scene":
+    if len(sys.argv) == 3 and sys.argv[1] == "--verify-scene":
+        try:
+            print(verify_scene(libraries(lambda _: None), sys.argv[2]))
+        except (OSError, ValueError):
+            sys.exit(1)
+    elif len(sys.argv) == 8 and sys.argv[1] == "--scene":
         uid, revision, screen, fps, options = sys.argv[2:7]
         signal.signal(signal.SIGTERM, stop_scene)
         with tempfile.TemporaryDirectory(prefix="wallpaper-reel-") as staging:
-            cmd = scene_command(libraries(lambda _: None), uid, revision, screen, int(fps),
-                                sys.argv[7], json.loads(options), Path(os.environ["XDG_RUNTIME_DIR"]),
-                                os.environ["WAYLAND_DISPLAY"], Path(staging)/"project")
-            sys.exit(subprocess.run(cmd).returncode)
+            try:
+                cmd = scene_command(libraries(lambda _: None), uid, revision, screen, int(fps),
+                                    sys.argv[7], json.loads(options), Path(os.environ["XDG_RUNTIME_DIR"]),
+                                    os.environ["WAYLAND_DISPLAY"], Path(staging)/"project")
+            except (OSError, ValueError):
+                sys.exit(42)  # Tell ScenePlayer to skip this revision in rules and queues.
+            sys.exit(int(subprocess.run(cmd).returncode != 0))
     else:
         main()

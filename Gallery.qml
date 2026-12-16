@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell.Io
 import QtQuick.Layouts
 import QtQuick.Controls as Controls
 import qs.Commons
@@ -93,11 +94,45 @@ Rectangle {
   property bool advanced: false
   readonly property bool scene: selected?.kind === "scene"
   readonly property bool sceneEnabled: scene && !!manager.prefs.scenes && manager.prefs.steam
-  readonly property string selectionKey: uid+"-"+(selected?.sceneRev || "")
+  property string checkedRevision: ""
+  property bool invalidScene: false
+  readonly property bool sceneReady: sceneEnabled && Model.sceneDigest(checkedRevision)
+  function verifyScene() {
+    if (!sceneEnabled || verifier.running) return
+    invalidScene = false
+    verifier.pending = uid
+    verifier.command = ["python3","-I","-B",decodeURIComponent(String(Qt.resolvedUrl("library.py")).slice(7)),
+                        "--verify-scene",uid]
+    verifier.running = true
+  }
+  Process {
+    id: verifier
+    property string pending: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (!verifier.pending || verifier.pending !== gallery.uid || !gallery.sceneEnabled) return
+        verifier.pending = ""
+        const digest = text.trim()
+        gallery.manager.sceneCheck(gallery.uid,Model.sceneDigest(digest) ? digest : "")
+        if (!Model.sceneDigest(digest)) { gallery.invalidScene = true; return }
+        const saved = gallery.manager.prefs.styles[gallery.uid]
+        gallery.draft = saved?.sceneRev === digest ? saved
+            : Object.assign({},Model.defaults,{sceneRev:digest,values:{}})
+        gallery.checkedRevision = digest
+      }
+    }
+  }
+  function clearReview() {
+    verifier.pending = ""
+    verifier.running = false
+    checkedRevision = ""
+    invalidScene = false
+  }
+  onSceneEnabledChanged: if (!sceneEnabled) clearReview()
+  readonly property string selectionKey: uid+"-"+(selected?.kind || "")
   onSelectionKeyChanged: {
-    const saved = manager.prefs.styles[uid] || Model.defaults
-    draft = scene && saved.sceneRev !== selected.sceneRev
-        ? Object.assign({},Model.defaults,{sceneRev:selected.sceneRev,values:{}}) : saved
+    clearReview()
+    draft = manager.prefs.styles[uid] || Model.defaults
     stopPreview()
     advanced = false
   }
@@ -110,7 +145,7 @@ Rectangle {
   }
   function star() { if (uid) manager.save({stars:Model.toggle(manager.prefs.stars,uid)}) }
   function enqueue() {
-    if (!uid || !Model.playable(selected,manager.prefs)) return
+    if (!uid || !Model.playable(manager.index[uid],manager.prefs)) return
     const queue = Model.toggle(config.queue,uid)
     manager.setOutput(target,{queue, minutes:queue.length > 1 ? config.minutes : 0})
   }
@@ -502,10 +537,16 @@ Rectangle {
               visible: gallery.selected?.origin === "steam"
               Layout.fillWidth: true
               wrapMode: Text.Wrap
-              text: gallery.tr.t(gallery.scene && !gallery.sceneEnabled ? "sceneDisabled" : gallery.selected?.compat || "nativeMedia")
+              text: gallery.tr.t(gallery.invalidScene ? "sceneInvalid" : gallery.scene && !gallery.sceneEnabled ? "sceneDisabled" : gallery.selected?.compat || "nativeMedia")
+            }
+            Action {
+              visible: gallery.sceneEnabled && !gallery.sceneReady
+              enabled: !verifier.running
+              label: gallery.tr.t(verifier.running ? "verifyingScene" : "verifyScene")
+              onTriggered: gallery.verifyScene()
             }
             RowLayout {
-              visible: gallery.canUse || gallery.sceneEnabled
+              visible: gallery.canUse || gallery.sceneReady
               Repeater {
                 model: ["cover","fit","stretch"]
                 Action {
@@ -545,14 +586,14 @@ Rectangle {
               }
             }
             Action {
-              visible: gallery.sceneEnabled && Model.playable(gallery.selected,gallery.manager.prefs)
+              visible: gallery.sceneEnabled && Model.playable(gallery.manager.index[gallery.uid],gallery.manager.prefs)
               label: gallery.tr.t(gallery.queued ? "remove" : "add")
               filled: true
               onTriggered: gallery.enqueue()
             }
             Loader {
               Layout.fillWidth: true
-              active: gallery.sceneEnabled
+              active: gallery.sceneReady
               sourceComponent: SceneControls { host: gallery }
             }
             Assignments {
@@ -632,7 +673,7 @@ Rectangle {
             Layout.fillWidth: true
             selected: true
             label: gallery.tr.t(gallery.scene ? "applyScene" : "apply")
-            enabled: (gallery.canUse || gallery.sceneEnabled) && !!gallery.target && gallery.manager.ready
+            enabled: (gallery.scene ? gallery.sceneReady : gallery.canUse) && !!gallery.target && gallery.manager.ready
             onTriggered: gallery.apply()
           }
         }

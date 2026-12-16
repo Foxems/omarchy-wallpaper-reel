@@ -127,6 +127,7 @@
   "sceneFailed":"Scéna zastavena. Zkontrolujte Workshop a použijte znovu.",
   "sceneInvalid":"Scénu nelze ověřit. Zkontrolujte odkazy, čitelnost souborů a velikost projektu.",
   "sceneDisabled":"Povolte důvěryhodné scény v Nastavení → Workshop.",
+  "verifyScene":"Ověřit scénu", "verifyingScene":"Ověřování scény…",
   "applyScene":"Použít scénu",
   "webProject":"Webové projekty jsou blokované.",
   "appProject":"Projekty aplikací jsou blokované.",

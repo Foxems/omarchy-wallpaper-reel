@@ -4,6 +4,7 @@ import "Model.js" as Model
 
 Item {
   id: scene
+  signal stagingFailed(string uid)
   required property var row
   required property var options
   required property string screenName
@@ -12,12 +13,12 @@ Item {
   required property int retry
   onRetryChanged: if (failed) reconcile()
   required property int limit
-  readonly property bool trusted: allowed && Model.sceneDigest(row?.sceneRev) && options.sceneRev === row.sceneRev
+  readonly property bool trusted: allowed && Model.sceneApproved(row,options)
   readonly property bool playing: renderer.running && !!request && renderer.startedFor === request
   readonly property bool failed: !!row && (!trusted || (!!request && failedFor === request))
   property string failedFor: ""
   readonly property string request: !trusted || paused || !screenName ? "" :
-      JSON.stringify([row.uid,row.sceneRev,screenName,String(Math.min(limit || 60,options.fps || 60)),
+      JSON.stringify([row.uid,options.sceneRev,screenName,String(Math.min(limit || 60,options.fps || 60)),
                       JSON.stringify(options.values || {}),options.fit])
   function reconcile() {
     failedFor = ""
@@ -44,8 +45,9 @@ Item {
   Process {
     id: renderer
     property string startedFor: ""
-    onExited: {
-      if (startedFor === scene.request) scene.failedFor = startedFor
+    onExited: code => {
+      if (startedFor === scene.request && code === 42) scene.stagingFailed(scene.row.uid)
+      else if (startedFor === scene.request) scene.failedFor = startedFor
       else settle.restart()
     }
   }
